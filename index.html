@@ -1057,6 +1057,51 @@ textarea.mail-input{resize:vertical;line-height:1.45;}
 .mail-contact{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:4px 2px;cursor:pointer;}
 .mail-contact input{margin-top:3px;}
 .mail-save-addr{display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:6px;}
+/* ---- Eingangsrechnungen / Konten ---- */
+.acc-card .acc-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;}
+.acc-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:10px;}
+.acc-box{border:1px solid var(--line-soft);border-radius:10px;padding:10px 12px;background:#fff;}
+.acc-box[data-nav],.acc-box[data-fibu-tab]{cursor:pointer;}
+.acc-box .label{font-size:11.5px;color:var(--ink-faint);font-weight:600;}
+.acc-box .value{font-size:18px;font-weight:700;margin-top:2px;}
+.acc-box .value.neg{color:var(--rust);}
+.acc-box .delta{font-size:11.5px;color:var(--ink-faint);}
+.acc-box.plus{border-left:3px solid var(--sage);}
+.acc-box.minus{border-left:3px solid var(--rust);}
+.acc-box.result{background:#f4f6fa;}
+.acc-check{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:var(--ink-soft);}
+.acc-check input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;}
+.acc-form{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;}
+.acc-form .field{margin:0;}
+.month-table td,.month-table th{font-size:12.5px;}
+.today-tile.money{border-left-color:var(--sage);}
+.today-tile.money .tt-n{font-size:19px;}
+.inbox-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;}
+.inbox-table{margin-top:12px;}
+.inbox-table td{font-size:12.5px;vertical-align:top;}
+.inbox-actions{white-space:nowrap;text-align:right;}
+.src-badge{display:inline-block;font-size:10.5px;font-weight:600;border-radius:99px;padding:1px 8px;margin-top:3px;}
+.src-badge.exact{background:#e8f4ec;color:#1f5e35;}
+.src-badge.guess{background:#fff6e0;color:#7a5400;}
+.src-badge.none{background:#f1f1f1;color:#555;}
+.src-badge.warn{background:var(--rust-tint);color:var(--rust);}
+.inc-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line-soft);}
+.inc-toolbar .search-box{flex:1;min-width:180px;}
+.modal.modal-wide{max-width:1100px;width:calc(100vw - 32px);}
+.inc-layout.with-preview{display:grid;grid-template-columns:1.1fr 1fr;gap:16px;}
+.inc-preview{border:1px solid var(--line);border-radius:8px;min-height:420px;background:#f6f6f6;font-size:13px;color:var(--ink-faint);display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.inc-preview iframe{width:100%;height:70vh;border:0;}
+.inc-preview img{max-width:100%;max-height:70vh;}
+.inc-src{margin:-4px 0 10px;}
+.inc-paid{border:1px solid var(--line-soft);border-radius:8px;padding:10px 12px;margin:6px 0 10px;}
+@media (max-width:900px){
+  .acc-grid{grid-template-columns:1fr 1fr;}
+  .acc-box.result{grid-column:1/-1;}
+  .inc-layout.with-preview{grid-template-columns:1fr;}
+  .inc-preview{min-height:260px;}
+  .inc-preview iframe{height:50vh;}
+}
+@media (max-width:700px){ .page-head .head-actions{flex-wrap:wrap;} }
 </style>
 </head>
 <body>
@@ -3387,7 +3432,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.14.3"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.14.4"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -8786,6 +8831,7 @@ function sumBy(rows, f) { return rows.reduce((s, r) => s + (f ? f(r) : r.amount)
    Ansicht
    ============================================================ */
 function renderFibu() {
+  if (migrateSuppliers()) setTimeout(() => saveData(true), 0);
   let sub = VIEW.fibuTab || "uebersicht";
   if (sub === "export") sub = "abschluss";
   const p = fibuPeriod();
@@ -8798,13 +8844,14 @@ function renderFibu() {
     <div><h1>FiBu</h1><div class="sub">Einnahmen, Ausgaben &amp; Belege · ${esc(p.label)}</div></div>
     <div class="head-actions">
       <button class="btn" data-fibu-new="einnahme">${iconPlus()} Einnahme</button>
-      <button class="btn btn-primary" data-fibu-new="ausgabe">${iconPlus()} Ausgabe</button>
+      <button class="btn" data-fibu-new="ausgabe">${iconPlus()} Ausgabe</button>
+      <button class="btn btn-primary" data-incoming-new="1">${iconPlus()} Eingangsrechnung</button>
     </div>
   </div>
   ${renderFibuSteps(p, sub)}
   <div class="toolbar fibu-toolbar no-print">
     <div class="seg">
-      ${FIBU_TABS.map(([k, l]) => `<button class="seg-btn ${activeTab === k ? "active" : ""}" data-fibu-tab="${k}">${l}${k === "pruefen" && nIssues ? ` <span class="seg-badge">${nIssues}</span>` : ""}</button>`).join("")}
+      ${FIBU_TABS.map(([k, l]) => `<button class="seg-btn ${activeTab === k ? "active" : ""}" data-fibu-tab="${k}">${l}${k === "pruefen" && nIssues ? ` <span class="seg-badge">${nIssues}</span>` : ""}${k === "eingang" && fibuIncomingBadge() ? ` <span class="seg-badge">${fibuIncomingBadge()}</span>` : ""}</button>`).join("")}
     </div>
     <div class="fb-period">
       <select class="filter-select" id="fibuYear">${years.map(y => `<option ${y === p.year ? "selected" : ""}>${y}</option>`).join("")}</select>
@@ -8815,7 +8862,7 @@ function renderFibu() {
       </select>
     </div>
   </div>
-  ${sub === "buchungen" ? renderFibuList(p) : sub === "anlagen" ? renderFibuAssets(p) : sub === "euer" ? renderFibuEuer(p)
+  ${sub === "eingang" ? renderFibuIncoming() : sub === "lieferanten" ? renderSuppliers() : sub === "buchungen" ? renderFibuList(p) : sub === "anlagen" ? renderFibuAssets(p) : sub === "euer" ? renderFibuEuer(p)
     : sub === "pruefen" ? renderFibuCheck(p) : sub === "abschluss" ? renderFibuClose(p) : renderFibuOverview(p)}
   `;
 }
@@ -8852,10 +8899,12 @@ function renderFibuOverview(p) {
   </div>
   ${kuWarn ? `<div class="card fibu-hints"><div>${iconAlert()} <b>Kleinunternehmer-Grenze:</b> ${prevInc > KU_LIMIT_PREV ? `Umsatz ${y - 1} über ${fmtCurrency(KU_LIMIT_PREV)}` : `Umsatz ${y} bei ${Math.round(curInc / KU_LIMIT_PREV * 100)} % von ${fmtCurrency(KU_LIMIT_PREV)}`} – bitte mit dem Steuerberater sprechen.</div></div>` : ""}
 
+  ${renderAccountsCard()}
   <div class="card">
     <h2>Einnahmen &amp; Ausgaben ${esc(p.year)}</h2>
     <div style="position:relative;height:240px;"><canvas id="fibuChart"></canvas></div>
   </div>
+  ${renderMonthTable(p.year)}
 
   <details class="card fb-details" ${VIEW.fibuDetailsOpen ? "open" : ""} id="fibuDetails">
     <summary><b>Weitere Auswertungen</b><span>Kategorien, Kleinunternehmer-Grenze, Top-Kunden &amp; -Lieferanten</span></summary>
@@ -9006,7 +9055,7 @@ function openFibuModal(kind, editId) {
   const e = editId ? fibuEntryById(editId) : null;
   kind = e ? e.kind : kind;
   const cats = kind === "einnahme" ? FIBU_INCOME_CATS : FIBU_EXPENSE_CATS;
-  const partners = Array.from(new Set(fibuEntries().filter(x => x.kind === kind).map(x => x.partner).filter(Boolean))).sort();
+  const partners = Array.from(new Set(fibuEntries().filter(x => x.kind === kind).map(x => x.partner).filter(Boolean).concat(kind === "ausgabe" ? suppliers().map(s => s.name) : []))).sort();
   FIBU_PENDING_BELEG = e && e.beleg ? Object.assign({}, e.beleg) : null;
   const lastCat = !e && VIEW.fibuLastCat && cats.some(c => c.key === VIEW.fibuLastCat) ? VIEW.fibuLastCat : null;
   openModal(`
@@ -9144,6 +9193,7 @@ function wireFibuModal(kind, e) {
       if (v.disposalDate && v.disposalDate < v.date) return { err: "„Ausgeschieden am“ liegt vor dem Kaufdatum." };
     } else { v.asset = null; v.disposalDate = null; }
     if (FIBU_PENDING_BELEG && FIBU_PENDING_BELEG.uploading) return { err: "Bitte warten, bis der Beleg hochgeladen ist." };
+    if (kind === "ausgabe") v.supplierId = ensureSupplier(v.partner).id;   // Lieferantenkonto automatisch
     return { v };
   };
   const save = async (andNext) => {
@@ -9557,7 +9607,12 @@ function renderTodayPanel() {
     lowM.length && { cls: "warn", n: lowM.length, t: "Material nachbestellen", s: "unter Mindestbestand", nav: "materials" },
     ordersOpen.length && { cls: "", n: ordersOpen.length, t: "Aufträge offen", s: "in Arbeit / zu erledigen", nav: "orders" },
     quotesOpen.length && { cls: "", n: quotesOpen.length, t: "Angebote offen", s: "warten auf Antwort", nav: "quotes" },
+    (INBOX.items || []).length && { cls: "warn", n: INBOX.items.length, t: "Neue Rechnungen im Postfach", s: "prüfen & übernehmen", fibu: "eingang" },
+    openPayables().filter(incomingOverdue).length && { cls: "bad", n: openPayables().filter(incomingOverdue).length, t: "Lieferantenrechnungen überfällig", s: fmtCurrency(openPayables().filter(incomingOverdue).reduce((t, x) => t + Number(x.amount), 0)), fibu: "eingang" },
   ].filter(Boolean);
+  if (!INBOX.loaded && !INBOX.loading && SESSION_TOKEN) setTimeout(() => loadInbox(), 0);
+  const bal = accountBalances();
+  if (bal) tiles.unshift({ cls: "money", n: fmtCurrency(bal.bank + bal.kasse), t: "Kontostand heute", s: `Bank ${fmtCurrency(bal.bank)} · Kasse ${fmtCurrency(bal.kasse)}`, fibu: "uebersicht" });
   return `
   <div class="today">
     <div class="today-head"><h2>Heute zu tun</h2><span>${new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}</span></div>
@@ -9572,8 +9627,8 @@ function renderTodayPanel() {
    FIBU – übersichtlicher: Ablauf in 4 Schritten
    ============================================================ */
 const FIBU_TABS = [
-  ["uebersicht", "Übersicht"], ["buchungen", "Buchungen"], ["pruefen", "Prüfen"],
-  ["anlagen", "Anlagen"], ["abschluss", "Abschluss & Export"],
+  ["uebersicht", "Übersicht"], ["eingang", "Eingangsrechnungen"], ["buchungen", "Buchungen"], ["pruefen", "Prüfen"],
+  ["anlagen", "Anlagen"], ["lieferanten", "Lieferanten"], ["abschluss", "Abschluss & Export"],
 ];
 function fibuClosedMap() { return (DB.settings && DB.settings.fibuClosed && typeof DB.settings.fibuClosed === "object") ? DB.settings.fibuClosed : {}; }
 function fibuMonthClosed(dateISO) { return !!(dateISO && fibuClosedMap()[dateISO.slice(0, 7)]); }
@@ -10264,6 +10319,588 @@ new MutationObserver(() => {
   clearTimeout(__mailFillTimer);
   __mailFillTimer = setTimeout(() => { fillMailLogSlots(); fillMailSettingsCard(); }, 50);
 }).observe(document.body, { childList: true, subtree: true });
+
+
+/* ============================================================
+   EINGANGSRECHNUNGEN · LIEFERANTEN · KONTOSTAND
+   DB.suppliers = [{ id, number:"K-70001", name, street, zip, city, email, domains, iban, customerNo, category, note }]
+   DB.incoming  = [{ id, number:"ER-2027-001", supplierId, supplierName, invoiceNo, date, dueDate, amount, net, vat,
+                     category, description, beleg, status:"offen"|"bezahlt", paidDate, payment, fibuId,
+                     source:"postfach"|"manuell", inboxId, createdBy }]
+   DB.settings.accounts = { start:"2027-01-01", bank:{opening}, kasse:{opening}, checks:[{date,bank,by,diff}] }
+   Bezahlte Eingangsrechnungen erzeugen automatisch eine FiBu-Ausgabe (Datum = Zahlungsdatum).
+   ============================================================ */
+const IMPORT_FUNCTION_URL = SUPABASE_URL + "/functions/v1/import-invoices";
+let INBOX = { items: [], last: null, loaded: false, loading: false, err: "" };
+
+function suppliers() { if (!Array.isArray(DB.suppliers)) DB.suppliers = []; return DB.suppliers; }
+function incomingList() { if (!Array.isArray(DB.incoming)) DB.incoming = []; return DB.incoming; }
+function supplierById(id) { return suppliers().find(s => s.id === id); }
+function incomingById(id) { return incomingList().find(x => x.id === id); }
+function normName(s) { return String(s || "").toLowerCase().replace(/\b(gmbh|ag|kg|ohg|gbr|ug|mbh|e\.?k\.?|co\.?|&|und|haftungsbeschränkt)\b/g, "").replace(/[^a-z0-9äöüß]+/g, " ").trim(); }
+function nextSupplierNumber() {
+  let max = 70000;
+  suppliers().forEach(s => { const m = /^K-(\d+)$/.exec(s.number || ""); if (m) max = Math.max(max, Number(m[1])); });
+  return `K-${max + 1}`;
+}
+function nextIncomingNumber(dateISO) {
+  const y = Number((dateISO || todayISO()).slice(0, 4));
+  let max = 0;
+  incomingList().forEach(e => { const m = /^ER-(\d{4})-(\d+)$/.exec(e.number || ""); if (m && Number(m[1]) === y) max = Math.max(max, Number(m[2])); });
+  return `ER-${y}-${String(max + 1).padStart(3, "0")}`;
+}
+function findSupplierByName(name) { const n = normName(name); return n ? suppliers().find(s => normName(s.name) === n) : null; }
+function ensureSupplier(name, extra) {
+  let s = findSupplierByName(name);
+  if (s) return s;
+  s = Object.assign({ id: uid("sup"), number: nextSupplierNumber(), name: String(name).trim(), street: "", zip: "", city: "", email: "", domains: "", iban: "", customerNo: "", category: "", note: "" }, extra || {});
+  suppliers().push(s);
+  return s;
+}
+// Einmalig: Lieferanten aus bisherigen Ausgaben anlegen und verknüpfen
+function migrateSuppliers() {
+  if (DB.settings.suppliersMigrated) return false;
+  const counts = {};
+  fibuEntries().filter(e => e.kind === "ausgabe" && e.partner).forEach(e => {
+    const s = ensureSupplier(e.partner);
+    if (!e.supplierId) e.supplierId = s.id;
+    counts[s.id] = counts[s.id] || {}; counts[s.id][e.category] = (counts[s.id][e.category] || 0) + 1;
+  });
+  Object.entries(counts).forEach(([id, c]) => { const s = supplierById(id); if (s && !s.category) s.category = Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; });
+  DB.settings.suppliersMigrated = true;
+  return true;
+}
+function emailDomain(e) { const m = /@([\w.-]+)/.exec(String(e || "").toLowerCase()); return m ? m[1] : ""; }
+const FREEMAIL = /^(gmail\.com|googlemail\.com|gmx\.(de|net)|web\.de|t-online\.de|outlook\.(com|de)|hotmail\.(com|de)|yahoo\.(com|de)|icloud\.com|freakywood\.de)$/;
+function matchSupplier(parsed, mailFrom) {
+  parsed = parsed || {};
+  const iban = String(parsed.iban || "").replace(/\s+/g, "");
+  if (iban) { const s = suppliers().find(x => x.iban && x.iban.replace(/\s+/g, "") === iban); if (s) return s; }
+  const doms = [emailDomain(parsed.supplierEmail), emailDomain(parsed.forwardedFrom), emailDomain(String(mailFrom || "").split(" ")[0])].filter(d => d && !FREEMAIL.test(d));
+  for (const d of doms) {
+    const s = suppliers().find(x => emailDomain(x.email) === d || String(x.domains || "").toLowerCase().split(/[,\s]+/).filter(Boolean).includes(d));
+    if (s) return s;
+  }
+  if (parsed.supplierName) { const s = findSupplierByName(parsed.supplierName); if (s) return s; }
+  if (parsed.supplierName) { const n = normName(parsed.supplierName); const s = suppliers().find(x => normName(x.name).length > 3 && n.includes(normName(x.name))); if (s) return s; }
+  return null;
+}
+
+/* ---------- Status / Summen ---------- */
+function incomingOverdue(x) { return x.status === "offen" && x.dueDate && x.dueDate < todayISO(); }
+function openPayables() { return incomingList().filter(x => x.status === "offen"); }
+function openReceivables() { return DB.invoices.filter(i => (i.type || "rechnung") === "rechnung" && i.status === "offen" && !i.draft); }
+function incomingStatusBadge(x) {
+  if (x.status === "bezahlt") return `<span class="stamp bezahlt">Bezahlt ${x.paidDate ? fmtDate(x.paidDate) : ""}</span>`;
+  if (incomingOverdue(x)) return `<span class="stamp ueberfaellig">Überfällig</span>`;
+  return `<span class="stamp offen">Offen</span>`;
+}
+
+/* ---------- Konten (Bank / Kasse) ---------- */
+function accountsCfg() {
+  const a = DB.settings.accounts;
+  return a && typeof a === "object" ? a : null;
+}
+function accountOf(payment) { return payment === "bar" ? "kasse" : "bank"; }
+function accountBalances(asOf) {
+  const a = accountsCfg();
+  if (!a) return null;
+  const to = asOf || todayISO();
+  const res = { bank: Number(a.bank && a.bank.opening) || 0, kasse: Number(a.kasse && a.kasse.opening) || 0 };
+  if (to < a.start) return res;
+  fibuJournal({ from: a.start, to }).forEach(r => {
+    const acc = accountOf(r.payment);
+    res[acc] += (r.kind === "einnahme" ? 1 : -1) * (Number(r.amount) || 0);
+  });
+  res.bank = Math.round(res.bank * 100) / 100; res.kasse = Math.round(res.kasse * 100) / 100;
+  return res;
+}
+function renderAccountsCard() {
+  const a = accountsCfg();
+  const recv = openReceivables(), pay = openPayables();
+  const sRecv = recv.reduce((s, i) => s + invoiceTotal(i), 0), sPay = pay.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  if (!a) {
+    return `<div class="card acc-card acc-setup">
+      <h2>Kontostand</h2>
+      <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">Tragt einmal den Stand zum Start ein (z. B. 01.01.2027 laut Kontoauszug). Danach rechnet die App jeden Zahlungseingang dazu und jede bezahlte Ausgabe ab – so seht ihr jederzeit, wie die Firma steht.</p>
+      ${isAdmin() ? `<div class="acc-form">
+        <div class="field"><label>Stichtag</label><input type="date" id="accStart" value="2027-01-01"></div>
+        <div class="field"><label>Bankkonto (€)</label><input type="number" step="0.01" id="accBank" placeholder="0,00"></div>
+        <div class="field"><label>Bargeld / Kasse (€)</label><input type="number" step="0.01" id="accKasse" placeholder="0,00"></div>
+        <button class="btn btn-primary" id="accSave">Speichern</button>
+      </div>` : `<p class="fb-desc">Den Anfangsstand kann ein Admin eintragen.</p>`}
+    </div>`;
+  }
+  const b = accountBalances();
+  const total = b.bank + b.kasse;
+  const lastCheck = (a.checks || []).slice(-1)[0];
+  return `<div class="card acc-card">
+    <div class="acc-head"><h2>Kontostand heute</h2><span class="fb-desc">seit ${fmtDate(a.start)} · Bank ${fmtCurrency(Number(a.bank.opening) || 0)} / Kasse ${fmtCurrency(Number(a.kasse.opening) || 0)} Anfangsstand${isAdmin() ? ` · <a href="#" id="accEdit">ändern</a>` : ""}</span></div>
+    <div class="acc-grid">
+      <div class="acc-box"><div class="label">Bankkonto</div><div class="value mono ${b.bank < 0 ? "neg" : ""}">${fmtCurrency(b.bank)}</div></div>
+      <div class="acc-box"><div class="label">Kasse (bar)</div><div class="value mono ${b.kasse < 0 ? "neg" : ""}">${fmtCurrency(b.kasse)}</div></div>
+      <div class="acc-box plus" data-nav="invoices"><div class="label">+ Offene Kundenrechnungen</div><div class="value mono">${fmtCurrency(sRecv)}</div><div class="delta">${recv.length} offen</div></div>
+      <div class="acc-box minus" data-fibu-tab="eingang"><div class="label">− Offene Lieferantenrechnungen</div><div class="value mono">${fmtCurrency(sPay)}</div><div class="delta">${pay.length} offen${pay.filter(incomingOverdue).length ? ` · ${pay.filter(incomingOverdue).length} überfällig` : ""}</div></div>
+      <div class="acc-box result"><div class="label">= Wenn alles bezahlt ist</div><div class="value mono ${total + sRecv - sPay < 0 ? "neg" : ""}">${fmtCurrency(total + sRecv - sPay)}</div><div class="delta">Bank + Kasse ${fmtCurrency(total)}</div></div>
+    </div>
+    <div class="acc-check">
+      <span>Stimmt der Bankstand? Kontoauszug-Stand eintragen:</span>
+      <input type="number" step="0.01" id="accCheckVal" placeholder="z. B. ${Math.round(b.bank)}" style="max-width:140px;">
+      <button class="btn btn-sm" id="accCheck">Abgleichen</button>
+      ${lastCheck ? `<span class="fb-desc">Letzter Abgleich ${fmtDate(lastCheck.date)}: ${Math.abs(lastCheck.diff) < 0.01 ? "✓ stimmte" : `Differenz ${fmtCurrency(lastCheck.diff)}`}</span>` : ""}
+    </div>
+  </div>`;
+}
+function renderMonthTable(year) {
+  const a = accountsCfg();
+  const months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  let sumI = 0, sumE = 0;
+  const rows = months.map((name, m) => {
+    const mm = String(m + 1).padStart(2, "0");
+    const j = fibuJournal({ from: `${year}-${mm}-01`, to: `${year}-${mm}-31` });
+    const inc = sumBy(j.filter(r => r.kind === "einnahme")), exp = sumBy(j.filter(r => r.kind === "ausgabe"));
+    sumI += inc; sumE += exp;
+    const end = `${year}-${mm}-${new Date(Number(year), m + 1, 0).getDate()}`;
+    const bal = a && end >= a.start && `${year}-${mm}-01` <= todayISO() ? accountBalances(end > todayISO() ? todayISO() : end) : null;
+    if (!inc && !exp && !bal) return "";
+    return `<tr><td><b>${name}</b></td><td class="num" data-label="Einnahmen">${inc ? fmtCurrency(inc) : "—"}</td><td class="num" data-label="Ausgaben">${exp ? fmtCurrency(exp) : "—"}</td>
+      <td class="num" data-label="Überschuss" style="color:${inc - exp < 0 ? "var(--rust)" : "inherit"}">${inc || exp ? fmtCurrency(inc - exp) : "—"}</td>
+      <td class="num" data-label="Kontostand">${bal ? fmtCurrency(bal.bank + bal.kasse) : "—"}</td></tr>`;
+  }).join("");
+  return `<div class="card"><h2>Monatsübersicht ${esc(year)} <span class="fb-desc" style="font-weight:400;">(Zahlungen – wie auf dem Konto)</span></h2>
+    <table class="month-table"><thead><tr><th>Monat</th><th class="num">Einnahmen</th><th class="num">Ausgaben</th><th class="num">Überschuss</th><th class="num">Kontostand Monatsende</th></tr></thead>
+    <tbody>${rows}<tr class="total-row"><td><b>Summe</b></td><td class="num" data-label="Einnahmen"><b>${fmtCurrency(sumI)}</b></td><td class="num" data-label="Ausgaben"><b>${fmtCurrency(sumE)}</b></td><td class="num" data-label="Überschuss"><b>${fmtCurrency(sumI - sumE)}</b></td><td></td></tr></tbody></table>
+    <p class="fb-note">Anschaffungen stehen hier mit dem vollen Kaufpreis (so wie das Geld abgeflossen ist). Für den Gewinn laut EÜR zählt die Abschreibung – siehe „Abschluss &amp; Export“.</p></div>`;
+}
+
+/* ---------- Postfach ---------- */
+async function loadInbox(force) {
+  if (INBOX.loading || (INBOX.loaded && !force)) return;
+  INBOX.loading = true;
+  try { const r = await rpc("crm_inbox_list", { p_token: SESSION_TOKEN, p_status: "neu" }); INBOX.items = r.items || []; INBOX.last = r.last; INBOX.err = ""; }
+  catch (e) { INBOX.err = isSetupMissingError(e) ? "Schritt 6 (6_eingangsrechnungen.sql) ist in Supabase noch nicht ausgeführt." : (e.message || String(e)); }
+  INBOX.loaded = true; INBOX.loading = false;
+  if (VIEW.tab === "fibu" || VIEW.tab === "dashboard") render();
+}
+function fibuIncomingBadge() { return (INBOX.items || []).length + openPayables().filter(incomingOverdue).length; }
+async function fetchMailbox(btn) {
+  const out = document.getElementById("inboxFetchStatus");
+  const say = (t) => { if (out) out.textContent = t; };
+  if (btn) btn.disabled = true;
+  let total = 0, rounds = 0, last = null;
+  try {
+    do {
+      say(rounds ? `Hole weitere Mails… (${total} Dokumente bisher)` : "Postfach wird abgerufen…");
+      const resp = await fetch(IMPORT_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN }) });
+      last = await resp.json().catch(() => ({ ok: false, error: "Funktion „import-invoices“ nicht erreichbar (HTTP " + resp.status + ")" }));
+      if (last.busy) { say("Ein Abruf läuft gerade schon (z. B. bei Wayne) – gleich nochmal versuchen."); break; }
+      if (!last.ok && last.error) throw new Error(last.error);
+      total += last.added || 0; rounds++;
+    } while (last.remaining > 0 && rounds < 15);
+    say(total ? `✓ ${total} neue${total === 1 ? "s" : ""} Dokument${total === 1 ? "" : "e"} abgeholt.` : (todayISO() < "2027-01-01" ? "Import startet am 01.01.2027 – bis dahin wird nichts abgeholt." : "✓ Keine neuen Rechnungen im Postfach."));
+  } catch (e) { say("✗ " + (e.message || e)); }
+  if (btn) btn.disabled = false;
+  await loadInbox(true);
+}
+function parsedSourceBadge(p) {
+  const s = (p && p.source) || "";
+  if (s === "zugferd" || s === "xrechnung") return `<span class="src-badge exact" title="Daten direkt aus der E-Rechnung gelesen">E-Rechnung · exakt</span>`;
+  if (s === "text") return `<span class="src-badge guess" title="Aus dem PDF-Text erkannt – bitte prüfen">erkannt · bitte prüfen</span>`;
+  if (s === "ohne_anhang") return `<span class="src-badge none">Mail ohne Anhang</span>`;
+  return `<span class="src-badge none">Scan/Foto · bitte eintippen</span>`;
+}
+function renderInboxCard() {
+  if (!INBOX.loaded && !INBOX.loading) setTimeout(() => loadInbox(), 0);
+  const last = INBOX.last && INBOX.last.at ? `zuletzt abgerufen ${new Date(INBOX.last.at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} von ${esc(INBOX.last.by || "")}` : "noch nie abgerufen";
+  const items = INBOX.items;
+  return `<div class="card inbox-card">
+    <div class="inbox-head">
+      <div><h2 style="margin:0;">Postfach rechnung@freakywood.de ${items.length ? `<span class="seg-badge">${items.length} neu</span>` : ""}</h2>
+        <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · ${last}</div></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="inboxFetchStatus" class="fb-desc"></span><button class="btn btn-sm" id="btnVerifyMailbox" title="Prüft nur die Anmeldung, holt nichts ab">Verbindung prüfen</button><button class="btn" id="btnFetchMailbox">Postfach abrufen</button></div>
+    </div>
+    ${INBOX.err ? `<p style="color:var(--rust);font-size:13px;">${esc(INBOX.err)}</p>` : ""}
+    ${items.length ? `<table class="inbox-table"><thead><tr><th>Eingang</th><th>Von</th><th>Datei</th><th>Erkannt</th><th class="num">Betrag</th><th></th></tr></thead><tbody>
+      ${items.map(it => { const p = it.parsed || {}; const s = matchSupplier(p, it.mail_from); return `<tr>
+        <td data-label="Eingang">${it.received_at ? fmtDate(it.received_at.slice(0, 10)) : "—"}</td>
+        <td data-label="Von">${esc(it.mail_from || "")}${it.trusted ? "" : `<div class="src-badge warn">fremder Absender – bitte prüfen</div>`}</td>
+        <td data-label="Datei">${it.filename ? esc(it.filename) : `<i>${esc(it.subject || "ohne Betreff")}</i>`}</td>
+        <td data-label="Erkannt">${s ? `<b>${esc(s.name)}</b>` : esc(p.supplierName || "—")}${p.invoiceNo ? ` · Nr. ${esc(p.invoiceNo)}` : ""}<div>${parsedSourceBadge(p)}</div></td>
+        <td class="num" data-label="Betrag">${p.gross != null ? fmtCurrency(p.gross) : "—"}</td>
+        <td class="inbox-actions"><button class="btn btn-sm btn-primary" data-inbox-take="${it.id}">Prüfen &amp; übernehmen</button> <button class="btn btn-sm" data-inbox-drop="${it.id}" title="Keine Rechnung – verwerfen">Verwerfen</button></td>
+      </tr>`; }).join("")}</tbody></table>`
+      : `<p class="fb-empty" style="margin:10px 0 0;">${INBOX.loading ? "Lade…" : "Keine neuen Rechnungen im Postfach."}</p>`}
+  </div>`;
+}
+
+/* ---------- Eingangsrechnungen-Reiter ---------- */
+function renderFibuIncoming() {
+  const f = VIEW.incFilter || "offen";
+  const q = normSearch(VIEW.incQ || "");
+  let list = incomingList().slice();
+  if (f === "offen") list = list.filter(x => x.status === "offen");
+  else if (f === "bezahlt") list = list.filter(x => x.status === "bezahlt");
+  if (q) list = list.filter(x => normSearch([x.number, x.supplierName, (supplierById(x.supplierId) || {}).name, x.invoiceNo, x.description, fmtCurrency(x.amount)].join(" ")).includes(q));
+  list.sort((a, b) => f === "offen" ? (a.dueDate || "9").localeCompare(b.dueDate || "9") : (b.date || "").localeCompare(a.date || ""));
+  const open = openPayables();
+  const sOpen = open.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  const over = open.filter(incomingOverdue);
+  const soon = open.filter(x => !incomingOverdue(x) && x.dueDate && x.dueDate <= addDaysISO(todayISO(), 7));
+  return `
+  ${renderInboxCard()}
+  <div class="kpi-row">
+    <div class="kpi-card"><div class="label">Offen zu zahlen</div><div class="value mono">${fmtCurrency(sOpen)}</div><div class="delta">${open.length} Rechnungen</div></div>
+    <div class="kpi-card"><div class="label">Überfällig</div><div class="value mono" style="color:${over.length ? "var(--rust)" : "inherit"}">${fmtCurrency(over.reduce((s, x) => s + Number(x.amount), 0))}</div><div class="delta">${over.length} Rechnungen</div></div>
+    <div class="kpi-card"><div class="label">Fällig in 7 Tagen</div><div class="value mono">${fmtCurrency(soon.reduce((s, x) => s + Number(x.amount), 0))}</div><div class="delta">${soon.length} Rechnungen</div></div>
+    <div class="kpi-card"><div class="label">Lieferanten</div><div class="value mono">${suppliers().length}</div><div class="delta"><a href="#" data-fibu-tab="lieferanten">verwalten</a></div></div>
+  </div>
+  <div class="card" style="padding:0;">
+    <div class="inc-toolbar">
+      <div class="seg">${[["offen", "Offen"], ["bezahlt", "Bezahlt"], ["alle", "Alle"]].map(([k, l]) => `<button class="seg-btn ${f === k ? "active" : ""}" data-inc-filter="${k}">${l}</button>`).join("")}</div>
+      <div class="search-box">${iconSearch()}<input type="text" id="incSearch" placeholder="Lieferant, Nr., Betrag…" value="${esc(VIEW.incQ || "")}"></div>
+      <button class="btn btn-primary" data-incoming-new="1">${iconPlus()} Eingangsrechnung erfassen</button>
+    </div>
+    <table>
+      <thead><tr><th>Nr.</th><th>Lieferant</th><th>Rechnungs-Nr.</th><th>Datum</th><th>Fällig</th><th class="num">Betrag</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.length ? list.map(x => `
+        <tr class="clickable" data-incoming-edit="${x.id}">
+          <td class="mono"><b>${esc(x.number)}</b></td>
+          <td data-label="Lieferant">${esc((supplierById(x.supplierId) || {}).name || x.supplierName || "—")}</td>
+          <td data-label="Re-Nr.">${esc(x.invoiceNo || "—")}</td>
+          <td data-label="Datum">${fmtDate(x.date)}</td>
+          <td data-label="Fällig" style="${incomingOverdue(x) ? "color:var(--rust);font-weight:600;" : ""}">${x.dueDate ? fmtDate(x.dueDate) : "—"}</td>
+          <td class="num" data-label="Betrag">${fmtCurrency(x.amount)}</td>
+          <td data-label="Status">${incomingStatusBadge(x)} ${x.beleg ? `<span title="Beleg vorhanden">📎</span>` : ""}</td>
+          <td>${x.status === "offen" ? `<button class="btn btn-sm" data-incoming-pay="${x.id}">Bezahlt ✓</button>` : ""}</td>
+        </tr>`).join("") : `<tr class="empty-row"><td colspan="8">${f === "offen" ? "Keine offenen Eingangsrechnungen 🎉" : "Keine Eingangsrechnungen gefunden"}</td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+/* ---------- Erfassen / Bearbeiten / aus Postfach übernehmen ---------- */
+let INC_PENDING_BELEG = null;
+async function openIncomingModal(opts) {
+  opts = opts || {};
+  const x = opts.id ? incomingById(opts.id) : null;
+  const inbox = opts.inbox || null;
+  const p = (inbox && inbox.parsed) || {};
+  const matched = x ? supplierById(x.supplierId) : matchSupplier(p, inbox && inbox.mail_from);
+  INC_PENDING_BELEG = x && x.beleg ? Object.assign({}, x.beleg) : null;
+  const supOpts = suppliers().slice().sort((a, b) => a.name.localeCompare(b.name));
+  const v = x || {
+    date: p.date || todayISO(), dueDate: p.dueDate || "", invoiceNo: p.invoiceNo || "", amount: p.gross != null ? p.gross : (p.due != null ? p.due : ""),
+    net: p.net != null ? p.net : "", vat: p.vat != null ? p.vat : "", description: p.description || (inbox ? (inbox.subject || "") : ""),
+    category: (matched && matched.category) || "material", status: "offen", payment: "ueberweisung",
+  };
+  const newName = !matched ? (p.supplierName || "") : "";
+  openModal(`
+    <h2>${x ? `Eingangsrechnung ${esc(x.number)}` : inbox ? "Rechnung aus dem Postfach übernehmen" : "Eingangsrechnung erfassen"}</h2>
+    ${inbox ? `<div class="inc-src">${parsedSourceBadge(p)} <span class="fb-desc">von ${esc(inbox.mail_from || "")} · ${esc(inbox.filename || "")}</span></div>` : ""}
+    <div class="inc-layout ${inbox && inbox.filename ? "with-preview" : ""}">
+      ${inbox && inbox.filename ? `<div class="inc-preview" id="incPreview">Dokument wird geladen…</div>` : ""}
+      <form id="incForm">
+        <div class="form-grid">
+          <div class="field" style="grid-column:1/-1;"><label>Lieferant</label>
+            <select id="inc_sup"><option value="">— neuer Lieferant —</option>${supOpts.map(s => `<option value="${s.id}" ${matched && matched.id === s.id ? "selected" : ""}>${esc(s.name)} (${esc(s.number)})</option>`).join("")}</select>
+            <input type="text" id="inc_supname" placeholder="Name des neuen Lieferanten" value="${esc(newName)}" style="margin-top:6px;${matched ? "display:none;" : ""}">
+            ${!matched && p.supplierName ? `<div class="hint">Wird als neuer Lieferant mit Adresse/E-Mail aus der Rechnung angelegt.</div>` : ""}
+          </div>
+          <div class="field"><label>Rechnungs-Nr. des Lieferanten</label><input type="text" id="inc_no" value="${esc(v.invoiceNo || "")}"></div>
+          <div class="field"><label>Rechnungsdatum</label><input type="date" id="inc_date" value="${esc(v.date || "")}" required></div>
+          <div class="field"><label>Betrag brutto (€)</label><input type="number" step="0.01" id="inc_amount" value="${v.amount !== "" && v.amount != null ? Number(v.amount) : ""}" required></div>
+          <div class="field"><label>Fällig am</label><input type="date" id="inc_due" value="${esc(v.dueDate || "")}"></div>
+          <div class="field"><label>davon netto (optional)</label><input type="number" step="0.01" id="inc_net" value="${v.net !== "" && v.net != null ? Number(v.net) : ""}"></div>
+          <div class="field"><label>davon MwSt. (optional)</label><input type="number" step="0.01" id="inc_vat" value="${v.vat !== "" && v.vat != null ? Number(v.vat) : ""}"></div>
+          <div class="field"><label>Kategorie</label><select id="inc_cat">${FIBU_EXPENSE_CATS.map(c => `<option value="${c.key}" ${v.category === c.key ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></div>
+          <div class="field"><label>Beschreibung</label><input type="text" id="inc_desc" value="${esc(v.description || "")}" placeholder="z. B. Eichenholz, Schrauben…"></div>
+        </div>
+        ${inbox ? "" : `<div class="field"><label>Beleg (Foto oder PDF)</label><div class="fb-beleg-box" id="incBelegBox"></div><input type="file" id="inc_file" accept="image/*,application/pdf" style="display:none;"></div>`}
+        <div class="inc-paid">
+          <label class="lh-opt"><input type="checkbox" id="inc_paid" ${v.status === "bezahlt" ? "checked" : ""}> Ist bereits bezahlt</label>
+          <div id="incPaidFields" class="form-grid" style="${v.status === "bezahlt" ? "" : "display:none;"}margin-top:8px;">
+            <div class="field"><label>Bezahlt am</label><input type="date" id="inc_paiddate" value="${esc(v.paidDate || todayISO())}"></div>
+            <div class="field"><label>Zahlart</label><select id="inc_pay">${Object.entries(FIBU_PAYMENTS).map(([k, l]) => `<option value="${k}" ${(v.payment || "ueberweisung") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          </div>
+          <div class="hint">Bezahlte Rechnungen erscheinen automatisch als Ausgabe in der FiBu und werden vom Kontostand abgezogen.</div>
+        </div>
+        <div id="incDup" class="mail-warn"></div>
+        <div id="incErr" class="lock-error" style="text-align:left;"></div>
+        <div class="modal-actions" style="flex-wrap:wrap;">
+          ${x && isAdmin() ? `<button type="button" class="btn btn-danger" id="incDelete" style="margin-right:auto;">${iconTrash()} Löschen</button>` : ""}
+          ${x && x.beleg ? `<button type="button" class="btn" id="incShowBeleg">📎 Beleg ansehen</button>` : ""}
+          <button type="button" class="btn" id="incCancel">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">${inbox ? "Übernehmen" : "Speichern"}</button>
+        </div>
+      </form>
+    </div>`);
+  const $ = (id) => document.getElementById(id);
+  document.querySelector("#modalOverlay .modal").classList.add("modal-wide");
+  $("incCancel").onclick = closeModal;
+  const supSel = $("inc_sup");
+  supSel.onchange = () => {
+    $("inc_supname").style.display = supSel.value ? "none" : "";
+    const s = supplierById(supSel.value); if (s && s.category && !x) $("inc_cat").value = s.category;
+    checkDup();
+  };
+  $("inc_paid").onchange = () => { $("incPaidFields").style.display = $("inc_paid").checked ? "" : "none"; };
+  const checkDup = () => {
+    const sid = supSel.value, no = $("inc_no").value.trim();
+    const d = no && incomingList().find(y => y !== x && y.invoiceNo && y.invoiceNo.trim() === no && (sid ? y.supplierId === sid : true));
+    $("incDup").textContent = d ? `Achtung: Rechnung ${no} gibt es schon (${d.number}, ${fmtCurrency(d.amount)}). Doppelt erfasst?` : "";
+  };
+  $("inc_no").oninput = checkDup; checkDup();
+  if (x && x.beleg && $("incShowBeleg")) $("incShowBeleg").onclick = () => openBelegViewer(x.beleg);
+  // Beleg-Upload (manuell)
+  if (!inbox) {
+    const box = $("incBelegBox"), file = $("inc_file");
+    const rewire = () => {
+      const b = INC_PENDING_BELEG;
+      box.innerHTML = b && b.uploading ? `<span class="fb-desc">Lade hoch… ${esc(b.name || "")}</span>`
+        : b && b.id ? `<span>📎 <b>${esc(b.name)}</b> <span class="fb-desc">${fmtBytes(b.size)}</span></span><span><button type="button" class="btn btn-sm" id="incBShow">Ansehen</button> <button type="button" class="btn btn-sm" id="incBPick">Ersetzen</button></span>`
+        : `<span class="fb-desc">Noch kein Beleg</span><button type="button" class="btn btn-sm" id="incBPick">📷 Foto / PDF wählen</button>`;
+      const pk = $("incBPick"); if (pk) pk.onclick = () => file.click();
+      const sh = $("incBShow"); if (sh) sh.onclick = () => openBelegViewer(INC_PENDING_BELEG);
+    };
+    rewire();
+    file.onchange = async () => {
+      const fl = file.files && file.files[0]; if (!fl) return;
+      try { INC_PENDING_BELEG = { uploading: true, name: fl.name }; rewire(); INC_PENDING_BELEG = await uploadBeleg(fl); }
+      catch (err) { INC_PENDING_BELEG = null; $("incErr").textContent = "Beleg konnte nicht hochgeladen werden: " + (err.message || err); }
+      file.value = ""; rewire();
+    };
+  }
+  // Vorschau aus dem Postfach
+  if (inbox && inbox.filename) {
+    try {
+      const r = await rpc("crm_inbox_get", { p_token: SESSION_TOKEN, p_id: inbox.id });
+      const bin = atob(String(r.data || "").replace(/\s+/g, "")); const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: r.mime === "application/xml" ? "text/plain" : r.mime }));
+      const pv = $("incPreview");
+      if (pv) pv.innerHTML = /^image\//.test(r.mime) ? `<img src="${url}">` : `<iframe src="${url}"></iframe>`;
+    } catch (e) { const pv = $("incPreview"); if (pv) pv.textContent = "Vorschau nicht möglich: " + (e.message || e); }
+  }
+  $("incForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const amount = Math.round((Number($("inc_amount").value) || 0) * 100) / 100;
+    const date = $("inc_date").value;
+    let sid = supSel.value; const sname = $("inc_supname").value.trim();
+    if (!sid && !sname) { $("incErr").textContent = "Bitte einen Lieferanten wählen oder den Namen eingeben."; return; }
+    if (!date || !(amount > 0)) { $("incErr").textContent = "Bitte Rechnungsdatum und Betrag angeben."; return; }
+    if (INC_PENDING_BELEG && INC_PENDING_BELEG.uploading) { $("incErr").textContent = "Bitte warten, bis der Beleg hochgeladen ist."; return; }
+    const paid = $("inc_paid").checked;
+    const paidDate = paid ? ($("inc_paiddate").value || todayISO()) : null;
+    if (paid && fibuMonthClosed(paidDate) && !confirm("Der Zahlungsmonat ist bereits abgeschlossen. Trotzdem speichern?")) return;
+    const btn = ev.submitter || document.querySelector("#incForm button[type=submit]"); if (btn) btn.disabled = true;
+    try {
+      let sup = sid ? supplierById(sid) : null;
+      if (!sup) sup = ensureSupplier(sname, {
+        street: p.supplierStreet || "", zip: p.supplierZip || "", city: p.supplierCity || "",
+        email: p.supplierEmail || "", iban: p.iban || "", category: $("inc_cat").value,
+      });
+      if (!sup.category) sup.category = $("inc_cat").value;
+      if (!sup.iban && p.iban) sup.iban = p.iban;
+      if (!sup.email && p.supplierEmail) sup.email = p.supplierEmail;
+      const vals = {
+        supplierId: sup.id, supplierName: sup.name, invoiceNo: $("inc_no").value.trim(), date, dueDate: $("inc_due").value || "",
+        amount, net: $("inc_net").value === "" ? null : Number($("inc_net").value), vat: $("inc_vat").value === "" ? null : Number($("inc_vat").value),
+        category: $("inc_cat").value, description: $("inc_desc").value.trim(),
+      };
+      let rec = x;
+      if (!rec) {
+        rec = Object.assign({ id: uid("er"), number: nextIncomingNumber(date), status: "offen", source: inbox ? "postfach" : "manuell", inboxId: inbox ? inbox.id : null,
+          beleg: null, createdBy: CURRENT_USER ? CURRENT_USER.name : "", createdAt: new Date().toISOString() }, vals);
+        if (inbox) {
+          const t = await rpc("crm_inbox_take", { p_token: SESSION_TOKEN, p_id: inbox.id, p_ref: rec.id });
+          rec.beleg = t && t.beleg ? t.beleg : null;
+          INBOX.items = INBOX.items.filter(i => i.id !== inbox.id);
+        }
+        incomingList().push(rec);
+      } else Object.assign(rec, vals);
+      if (!inbox) rec.beleg = INC_PENDING_BELEG && INC_PENDING_BELEG.id ? { id: INC_PENDING_BELEG.id, name: INC_PENDING_BELEG.name, mime: INC_PENDING_BELEG.mime, size: INC_PENDING_BELEG.size } : (x ? rec.beleg : null);
+      if (paid) setIncomingPaid(rec, paidDate, $("inc_pay").value);
+      else if (rec.status === "bezahlt") setIncomingOpen(rec);
+      else syncIncomingFibu(rec);
+      await saveData();
+      closeModal();
+      showToast(inbox ? `Übernommen als ${rec.number}` : "Gespeichert");
+      render();
+    } catch (e) { $("incErr").textContent = "Fehler: " + (e.message || e); if (btn) btn.disabled = false; }
+  };
+  const del = $("incDelete");
+  if (del) del.onclick = async () => {
+    if (!confirm(`${x.number} wirklich löschen?${x.fibuId ? " Die zugehörige Ausgabe in der FiBu wird ebenfalls gelöscht." : ""}`)) return;
+    if (x.fibuId) DB.fibu = fibuEntries().filter(e => e.id !== x.fibuId);
+    DB.incoming = incomingList().filter(y => y.id !== x.id);
+    await saveData(); closeModal(); render();
+  };
+}
+function syncIncomingFibu(rec) {
+  if (!rec.fibuId) return;
+  const e = fibuEntryById(rec.fibuId);
+  if (!e) { rec.fibuId = null; return; }
+  const sup = supplierById(rec.supplierId);
+  Object.assign(e, { partner: sup ? sup.name : rec.supplierName, supplierId: rec.supplierId, amount: rec.amount, category: rec.category,
+    description: rec.description || `Rechnung ${rec.invoiceNo || rec.number}`, beleg: rec.beleg || e.beleg || null,
+    note: `Eingangsrechnung ${rec.number}${rec.invoiceNo ? " · Re-Nr. " + rec.invoiceNo : ""}` });
+}
+function setIncomingPaid(rec, paidDate, payment) {
+  rec.status = "bezahlt"; rec.paidDate = paidDate; rec.payment = payment || "ueberweisung";
+  if (!Array.isArray(DB.fibu)) DB.fibu = [];
+  let e = rec.fibuId ? fibuEntryById(rec.fibuId) : null;
+  if (!e) {
+    e = { id: uid("fb"), kind: "ausgabe", number: nextFibuNumber("ausgabe", paidDate), date: paidDate, payment: rec.payment, orderId: null,
+          incomingId: rec.id, createdBy: CURRENT_USER ? CURRENT_USER.name : "", asset: null, disposalDate: null };
+    DB.fibu.push(e); rec.fibuId = e.id;
+  } else {
+    if (e.date.slice(0, 4) !== paidDate.slice(0, 4)) e.number = nextFibuNumber("ausgabe", paidDate);
+    e.date = paidDate; e.payment = rec.payment;
+  }
+  syncIncomingFibu(rec);
+}
+function setIncomingOpen(rec) {
+  if (rec.fibuId) DB.fibu = fibuEntries().filter(e => e.id !== rec.fibuId);
+  rec.fibuId = null; rec.status = "offen"; rec.paidDate = null;
+}
+function openIncomingPay(rec) {
+  openModal(`<h2>Als bezahlt markieren</h2>
+    <p style="font-size:13.5px;">${esc(rec.number)} · ${esc((supplierById(rec.supplierId) || {}).name || rec.supplierName || "")} · <b>${fmtCurrency(rec.amount)}</b></p>
+    <div class="form-grid">
+      <div class="field"><label>Bezahlt am</label><input type="date" id="ipDate" value="${todayISO()}"></div>
+      <div class="field"><label>Zahlart</label><select id="ipPay">${Object.entries(FIBU_PAYMENTS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+    </div>
+    <p class="hint">Wird als Ausgabe in die FiBu gebucht und vom ${"Kontostand"} abgezogen.</p>
+    <div class="modal-actions"><button class="btn" id="ipCancel">Abbrechen</button><button class="btn btn-primary" id="ipOk">Bezahlt ✓</button></div>`);
+  document.getElementById("ipCancel").onclick = closeModal;
+  document.getElementById("ipOk").onclick = async () => {
+    const d = document.getElementById("ipDate").value || todayISO();
+    if (fibuMonthClosed(d) && !confirm("Dieser Monat ist bereits abgeschlossen. Trotzdem buchen?")) return;
+    setIncomingPaid(rec, d, document.getElementById("ipPay").value);
+    await saveData(); closeModal(); showToast(`${rec.number} als bezahlt gebucht`); render();
+  };
+}
+
+/* ---------- Lieferanten ---------- */
+function renderSuppliers() {
+  const q = normSearch(VIEW.supQ || "");
+  const y = String(new Date().getFullYear());
+  let list = suppliers().slice().sort((a, b) => a.name.localeCompare(b.name));
+  if (q) list = list.filter(s => normSearch([s.number, s.name, s.city, s.email].join(" ")).includes(q));
+  return `<div class="card" style="padding:0;">
+    <div class="inc-toolbar">
+      <div class="search-box">${iconSearch()}<input type="text" id="supSearch" placeholder="Lieferant suchen…" value="${esc(VIEW.supQ || "")}"></div>
+      <button class="btn btn-primary" data-supplier-new="1">${iconPlus()} Lieferant anlegen</button>
+    </div>
+    <table><thead><tr><th>Konto</th><th>Lieferant</th><th>Ort</th><th>E-Mail</th><th>Standard-Kategorie</th><th class="num">Ausgaben ${y}</th><th class="num">Offen</th></tr></thead>
+    <tbody>${list.length ? list.map(s => {
+      const spent = fibuEntries().filter(e => e.kind === "ausgabe" && (e.supplierId === s.id || (!e.supplierId && normName(e.partner) === normName(s.name))) && (e.date || "").startsWith(y)).reduce((t, e) => t + (Number(e.amount) || 0), 0);
+      const open = openPayables().filter(x => x.supplierId === s.id).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+      return `<tr class="clickable" data-supplier-edit="${s.id}"><td class="mono">${esc(s.number)}</td><td><b>${esc(s.name)}</b></td><td>${esc([s.zip, s.city].filter(Boolean).join(" ") || "—")}</td>
+        <td>${esc(s.email || "—")}</td><td>${s.category ? esc(fibuCatLabel(s.category)) : "—"}</td><td class="num">${spent ? fmtCurrency(spent) : "—"}</td><td class="num" style="${open ? "font-weight:600;" : ""}">${open ? fmtCurrency(open) : "—"}</td></tr>`;
+    }).join("") : `<tr class="empty-row"><td colspan="7">Noch keine Lieferanten</td></tr>`}</tbody></table>
+  </div>
+  <p class="fb-note">Jeder Lieferant bekommt automatisch ein Konto (K-70001 …). Über E-Mail-Adresse, IBAN oder Name werden Rechnungen aus dem Postfach dem Lieferanten zugeordnet; die Standard-Kategorie wird beim Erfassen vorgeschlagen.</p>`;
+}
+function openSupplierModal(id) {
+  const s = id ? supplierById(id) : null;
+  openModal(`<h2>${s ? `Lieferant ${esc(s.number)}` : "Neuer Lieferant"}</h2>
+    <form id="supForm"><div class="form-grid">
+      <div class="field" style="grid-column:1/-1;"><label>Name / Firma</label><input type="text" id="sp_name" value="${esc(s ? s.name : "")}" required></div>
+      <div class="field" style="grid-column:1/-1;"><label>Straße</label><input type="text" id="sp_street" value="${esc(s ? s.street : "")}"></div>
+      <div class="field"><label>PLZ</label><input type="text" id="sp_zip" value="${esc(s ? s.zip : "")}"></div>
+      <div class="field"><label>Ort</label><input type="text" id="sp_city" value="${esc(s ? s.city : "")}"></div>
+      <div class="field"><label>E-Mail</label><input type="text" id="sp_email" value="${esc(s ? s.email : "")}"></div>
+      <div class="field"><label>Weitere Absender-Domains</label><input type="text" id="sp_domains" value="${esc(s ? s.domains : "")}" placeholder="z. B. amazon.de, rechnung-xy.de"></div>
+      <div class="field"><label>IBAN</label><input type="text" id="sp_iban" value="${esc(s ? s.iban : "")}"></div>
+      <div class="field"><label>Unsere Kundennummer dort</label><input type="text" id="sp_custno" value="${esc(s ? s.customerNo : "")}"></div>
+      <div class="field"><label>Standard-Kategorie</label><select id="sp_cat"><option value="">—</option>${FIBU_EXPENSE_CATS.map(c => `<option value="${c.key}" ${s && s.category === c.key ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></div>
+      <div class="field" style="grid-column:1/-1;"><label>Notiz</label><input type="text" id="sp_note" value="${esc(s ? s.note : "")}"></div>
+    </div>
+    <div id="spErr" class="lock-error" style="text-align:left;"></div>
+    <div class="modal-actions">${s && isAdmin() ? `<button type="button" class="btn btn-danger" id="spDel" style="margin-right:auto;">${iconTrash()} Löschen</button>` : ""}
+      <button type="button" class="btn" id="spCancel">Abbrechen</button><button type="submit" class="btn btn-primary">Speichern</button></div></form>`);
+  const $ = (i) => document.getElementById(i);
+  $("spCancel").onclick = closeModal;
+  $("supForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = $("sp_name").value.trim();
+    const dup = findSupplierByName(name);
+    if (dup && dup !== s) { $("spErr").textContent = `Diesen Lieferanten gibt es schon (${dup.number}).`; return; }
+    const v = { name, street: $("sp_street").value.trim(), zip: $("sp_zip").value.trim(), city: $("sp_city").value.trim(), email: $("sp_email").value.trim(),
+      domains: $("sp_domains").value.trim(), iban: $("sp_iban").value.replace(/\s+/g, "").toUpperCase(), customerNo: $("sp_custno").value.trim(), category: $("sp_cat").value, note: $("sp_note").value.trim() };
+    if (s) {
+      const oldName = s.name; Object.assign(s, v);
+      if (oldName !== s.name) { incomingList().forEach(x => { if (x.supplierId === s.id) x.supplierName = s.name; }); fibuEntries().forEach(e => { if (e.supplierId === s.id) e.partner = s.name; }); }
+    } else suppliers().push(Object.assign({ id: uid("sup"), number: nextSupplierNumber() }, v));
+    await saveData(); closeModal(); render();
+  };
+  const del = $("spDel");
+  if (del) del.onclick = async () => {
+    if (incomingList().some(x => x.supplierId === s.id) || fibuEntries().some(e => e.supplierId === s.id)) { $("spErr").textContent = "Der Lieferant hat schon Rechnungen/Buchungen und kann nicht gelöscht werden."; return; }
+    if (!confirm(`${s.name} löschen?`)) return;
+    DB.suppliers = suppliers().filter(x => x.id !== s.id); await saveData(); closeModal(); render();
+  };
+}
+
+/* ---------- Klicks ---------- */
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-incoming-new],[data-incoming-edit],[data-incoming-pay],[data-inbox-take],[data-inbox-drop],[data-supplier-new],[data-supplier-edit],[data-inc-filter],#btnFetchMailbox,#btnVerifyMailbox,#accSave,#accEdit,#accCheck");
+  if (!el) return;
+  if (el.dataset.incomingPay) { e.stopPropagation(); e.preventDefault(); const r = incomingById(el.dataset.incomingPay); if (r) openIncomingPay(r); return; }
+  e.preventDefault();
+  if (el.dataset.incomingNew) openIncomingModal({});
+  else if (el.dataset.incomingEdit) openIncomingModal({ id: el.dataset.incomingEdit });
+  else if (el.dataset.inboxTake) { const it = INBOX.items.find(i => i.id === el.dataset.inboxTake); if (it) openIncomingModal({ inbox: it }); }
+  else if (el.dataset.inboxDrop) {
+    if (!confirm("Dieses Dokument verwerfen? (z. B. Werbung oder keine Rechnung) – es bleibt im Archiv und kann wiederhergestellt werden.")) return;
+    try { await rpc("crm_inbox_set_status", { p_token: SESSION_TOKEN, p_id: el.dataset.inboxDrop, p_status: "verworfen" }); INBOX.items = INBOX.items.filter(i => i.id !== el.dataset.inboxDrop); render(); }
+    catch (err) { showToast("Fehler: " + (err.message || err)); }
+  }
+  else if (el.dataset.supplierNew) openSupplierModal(null);
+  else if (el.dataset.supplierEdit) openSupplierModal(el.dataset.supplierEdit);
+  else if (el.dataset.incFilter) { VIEW.incFilter = el.dataset.incFilter; render(); }
+  else if (el.id === "btnFetchMailbox") fetchMailbox(el);
+  else if (el.id === "btnVerifyMailbox") {
+    const out = document.getElementById("inboxFetchStatus"); out.textContent = "Prüfe…";
+    try {
+      const resp = await fetch(IMPORT_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "verify" }) });
+      const r = await resp.json().catch(() => ({ ok: false, error: "Funktion „import-invoices“ nicht erreichbar (HTTP " + resp.status + ")" }));
+      out.textContent = r.ok ? `✓ Anmeldung bei ${r.server} als ${r.user} klappt (${r.inbox} Mails im Posteingang).` : "✗ " + r.error;
+    } catch (err) { out.textContent = "✗ " + (err.message || err); }
+  }
+  else if (el.id === "accSave") {
+    const start = document.getElementById("accStart").value || "2027-01-01";
+    DB.settings.accounts = { start, bank: { opening: Number(document.getElementById("accBank").value) || 0 }, kasse: { opening: Number(document.getElementById("accKasse").value) || 0 }, checks: [] };
+    await saveData(); render();
+  }
+  else if (el.id === "accEdit") {
+    const a = accountsCfg();
+    openModal(`<h2>Anfangsstand ändern</h2><div class="form-grid">
+      <div class="field"><label>Stichtag</label><input type="date" id="aeStart" value="${esc(a.start)}"></div>
+      <div class="field"><label>Bankkonto (€)</label><input type="number" step="0.01" id="aeBank" value="${Number(a.bank.opening) || 0}"></div>
+      <div class="field"><label>Kasse (€)</label><input type="number" step="0.01" id="aeKasse" value="${Number(a.kasse.opening) || 0}"></div></div>
+      <div class="modal-actions"><button class="btn" id="aeCancel">Abbrechen</button><button class="btn btn-primary" id="aeOk">Speichern</button></div>`);
+    document.getElementById("aeCancel").onclick = closeModal;
+    document.getElementById("aeOk").onclick = async () => {
+      a.start = document.getElementById("aeStart").value || a.start; a.bank.opening = Number(document.getElementById("aeBank").value) || 0; a.kasse.opening = Number(document.getElementById("aeKasse").value) || 0;
+      await saveData(); closeModal(); render();
+    };
+  }
+  else if (el.id === "accCheck") {
+    const v = document.getElementById("accCheckVal").value;
+    if (v === "") return;
+    const b = accountBalances(); const diff = Math.round((Number(v) - b.bank) * 100) / 100;
+    const a = accountsCfg(); a.checks = (a.checks || []).concat([{ date: todayISO(), bank: Number(v), diff, by: CURRENT_USER ? CURRENT_USER.name : "" }]).slice(-50);
+    await saveData();
+    alert(Math.abs(diff) < 0.01 ? "✓ Passt genau – Bankstand stimmt mit der App überein." :
+      `Differenz: ${fmtCurrency(diff)}\n\n${diff > 0 ? "Auf dem Konto ist MEHR als in der App – vermutlich ist ein Zahlungseingang noch nicht als bezahlt markiert." : "Auf dem Konto ist WENIGER als in der App – vermutlich fehlt eine Ausgabe (z. B. Gebühren, Abbuchung) oder eine Eingangsrechnung ist noch nicht als bezahlt markiert."}`);
+    render();
+  }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "incSearch") { VIEW.incQ = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("incSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+  if (e.target.id === "supSearch") { VIEW.supQ = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("supSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+});
 
 </script>
 </body>
