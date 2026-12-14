@@ -1053,6 +1053,10 @@ textarea.mail-input{resize:vertical;line-height:1.45;}
   .mail-row>label{padding-top:0;}
 }
 .invoice-items td.num{white-space:nowrap;}
+.mail-contacts{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;max-height:200px;overflow:auto;background:#fff;}
+.mail-contact{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:4px 2px;cursor:pointer;}
+.mail-contact input{margin-top:3px;}
+.mail-save-addr{display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:6px;}
 </style>
 </head>
 <body>
@@ -3383,7 +3387,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.14.2"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.14.3"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -5085,7 +5089,7 @@ function renderInvoiceDetail(id) {
         ${inv.reminderSentAt ? `<p style="font-size:12px;color:var(--ink-faint);margin:4px 0 0;">Zahlungserinnerung zuletzt vorbereitet am ${fmtDate(inv.reminderSentAt)}.</p>` : ""}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn" data-remind-invoice="${inv.id}">${iconMail()} Zahlungserinnerung (E-Mail)</button>
+        <button class="btn" data-mail-remind-invoice="${inv.id}">${iconMail()} Zahlungserinnerung per E-Mail</button>
         ${dunningLevel(inv) < dunningLevels().length ? `<button class="btn btn-primary" data-dunning-new="${inv.id}">${iconBell()} ${esc(dunningLevels()[dunningLevel(inv)].name)} erstellen</button>` : ""}
       </div>
     </div>
@@ -9856,10 +9860,14 @@ function renderOrderConfirmationSheet(order, c) {
 function plainGreeting(c) { return letterGreeting(c).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
 function mailRecipientOptions(c) {
   const list = [];
-  if (c && c.email) list.push({ label: `${c.name} (Hauptkontakt)`, email: c.email.trim() });
-  ((c && c.contacts) || []).forEach(ct => { if (ct.email) list.push({ label: `${ct.name || ct.email}${ct.role ? " – " + ct.role : ""}`, email: ct.email.trim() }); });
+  if (c && c.email) list.push({ name: c.company ? "" : c.name, label: c.company ? `${c.company} (Haupt-Adresse)` : `${c.name} (Hauptkontakt)`, email: c.email.trim() });
+  ((c && c.contacts) || []).forEach(ct => {
+    if (ct.email && !list.some(o => o.email.toLowerCase() === ct.email.trim().toLowerCase()))
+      list.push({ name: ct.name || "", label: `${ct.name || ct.email}${ct.role ? " – " + ct.role : ""}`, email: ct.email.trim() });
+  });
   return list;
 }
+function contactGreeting(name) { return name ? `Guten Tag ${name},` : null; }
 function invoiceMailTexts(inv, c, number, date, dueDate) {
   const comp = DB.settings.company;
   const isL = inv.type === "lieferschein";
@@ -9902,7 +9910,10 @@ async function openMailDialog(opts) {
   if (!info) { openModal(`<h2>E-Mail-Versand</h2><p style="font-size:13.5px;">${esc(MAIL_INFO_ERR || "Der E-Mail-Versand ist noch nicht eingerichtet.")}</p><div class="modal-actions"><button class="btn" id="mdClose">Schließen</button></div>`); document.getElementById("mdClose").onclick = closeModal; return; }
   const c = opts.customer;
   const options = mailRecipientOptions(c);
-  const first = options[0] ? options[0].email : "";
+  const remembered = (c && c.mailPrefs && c.mailPrefs[opts.kind]) || (c && c.mailPrefs && c.mailPrefs._last) || [];
+  let preChecked = options.filter(o => remembered.some(r => r.toLowerCase() === o.email.toLowerCase())).map(o => o.email);
+  if (!preChecked.length && options[0]) preChecked = [options[0].email];
+  const first = preChecked[0] || "";
   const mode = info.mode || "aus";
   const sendLabel = opts.sendLabel ? opts.sendLabel(mode) : (mode === "live" ? "Jetzt senden" : mode === "test" ? "Testmail an mich senden" : "Senden (Versand ist aus)");
   openModal(`
@@ -9913,8 +9924,11 @@ async function openMailDialog(opts) {
       <div class="mail-row"><label>Antworten an</label><div class="mail-ro">${info.reply_to ? esc(info.reply_to) : `<span style="color:var(--rust);">keine Adresse hinterlegt – Einstellungen → E-Mail-Versand</span>`}</div></div>
       <div class="mail-row"><label>An</label>
         <div>
-          ${options.length > 1 ? `<select id="mdToPick" class="mail-input" style="margin-bottom:6px;">${options.map(o => `<option value="${esc(o.email)}">${esc(o.label)} – ${esc(o.email)}</option>`).join("")}<option value="">Andere Adresse…</option></select>` : ""}
-          <input type="text" id="mdTo" class="mail-input" value="${esc(first)}" placeholder="kunde@beispiel.de">
+          ${options.length ? `<div class="mail-contacts">${options.map((o, i) => `
+            <label class="mail-contact"><input type="checkbox" class="mdToCb" data-i="${i}" value="${esc(o.email)}" ${preChecked.includes(o.email) ? "checked" : ""}>
+              <span><b>${esc(o.label)}</b><br><span class="fb-desc">${esc(o.email)}</span></span></label>`).join("")}</div>` : ""}
+          <input type="text" id="mdTo" class="mail-input" value="" placeholder="${options.length ? "Weitere Adresse (optional), mehrere mit Komma" : "kunde@beispiel.de"}" style="${options.length ? "margin-top:6px;" : ""}">
+          ${options.length ? "" : `<label class="mail-save-addr" id="mdSaveWrap" style="display:none"><input type="checkbox" id="mdSaveAddr" checked> Adresse beim Kunden als Haupt-E-Mail speichern</label>`}
           <div id="mdToWarn" class="mail-warn" style="${first ? "display:none" : ""}">Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen (oder im Kunden speichern).</div>
         </div>
       </div>
@@ -9934,16 +9948,30 @@ async function openMailDialog(opts) {
   `);
   const $ = (id) => document.getElementById(id);
   $("mdCancel").onclick = closeModal;
-  const pick = $("mdToPick");
-  if (pick) pick.onchange = () => { $("mdTo").value = pick.value; if (!pick.value) $("mdTo").focus(); checkTo(); };
+  const extraList = () => $("mdTo").value.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  const checkedList = () => Array.from(document.querySelectorAll(".mdToCb:checked")).map(x => x.value);
+  const allTo = () => Array.from(new Set([...checkedList(), ...extraList()].map(s => s.trim())));
   const checkTo = () => {
-    const v = $("mdTo").value.split(",").map(s => s.trim()).filter(Boolean);
-    const ok = v.length > 0 && v.every(validEmail);
+    const extra = extraList(), all = allTo();
+    const ok = all.length > 0 && extra.every(validEmail) && all.length <= 5;
     $("mdToWarn").style.display = ok ? "none" : "";
-    $("mdToWarn").textContent = v.length ? "Bitte eine gültige E-Mail-Adresse eingeben." : "Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen (oder im Kunden speichern).";
+    $("mdToWarn").textContent = all.length > 5 ? "Höchstens 5 Empfänger." : extra.length && !extra.every(validEmail) ? "Bitte eine gültige E-Mail-Adresse eingeben."
+      : options.length ? "Bitte mindestens einen Ansprechpartner anhaken oder eine Adresse eintragen." : "Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen.";
+    if ($("mdSaveWrap")) $("mdSaveWrap").style.display = (extra.length === 1 && validEmail(extra[0]) && c) ? "" : "none";
     return ok;
   };
+  // Anrede automatisch anpassen, wenn genau ein Ansprechpartner gewählt ist (nur solange die erste Zeile nicht von Hand geändert wurde)
+  let autoGreeting = opts.text.split("\n")[0];
+  const updateGreeting = () => {
+    const sel = options.filter(o => checkedList().includes(o.email));
+    const g = (sel.length === 1 && contactGreeting(sel[0].name)) || opts.text.split("\n")[0];
+    const lines = $("mdText").value.split("\n");
+    if (lines[0] === autoGreeting && g !== autoGreeting) { lines[0] = g; $("mdText").value = lines.join("\n"); }
+    autoGreeting = g;
+  };
+  document.querySelectorAll(".mdToCb").forEach(cb => cb.onchange = () => { checkTo(); updateGreeting(); });
   $("mdTo").oninput = checkTo;
+  updateGreeting();
   const status = (msg, kind) => { const s = $("mdStatus"); s.style.display = msg ? "" : "none"; s.className = "mail-status " + (kind || ""); s.innerHTML = msg || ""; };
 
   $("mdPreview").onclick = async () => {
@@ -9961,9 +9989,11 @@ async function openMailDialog(opts) {
 
   $("mdSend").onclick = async () => {
     if (!checkTo()) { $("mdTo").focus(); return; }
-    const to = $("mdTo").value.split(",").map(s => s.trim()).filter(Boolean);
+    const to = allTo();
     let subject = $("mdSubject").value.trim(), text = $("mdText").value;
     if (!subject) { status("Bitte einen Betreff eingeben.", "err"); return; }
+    if (mode === "live" && !confirm(`Jetzt wirklich senden?\n\nAn: ${to.join(", ")}\nBetreff: ${subject}\nAnhang: ${opts.filename}`)) return;
+    const saveAddr = $("mdSaveAddr") && $("mdSaveAddr").checked && $("mdSaveWrap").style.display !== "none" ? extraList()[0] : null;
     const btn = $("mdSend"); btn.disabled = true; $("mdCancel").disabled = true;
     try {
       let sheetHtml = null, docNumber = opts.docNumber, filename = opts.filename;
@@ -9990,7 +10020,13 @@ async function openMailDialog(opts) {
         throw new Error(res.error || "Unbekannter Fehler");
       }
       delete MAIL_LOG_CACHE[opts.ref];
+      if (c) {
+        // Auswahl für das nächste Mal merken; neue Adresse ggf. beim Kunden speichern
+        c.mailPrefs = Object.assign({}, c.mailPrefs || {}, { [opts.kind]: to, _last: to });
+        if (saveAddr && !c.email) c.email = saveAddr;
+      }
       if (opts.afterSend) await opts.afterSend(res, to);
+      if (c) await saveData(true);
       const msg = res.sent ? (res.mode === "test" ? `Testmail an ${res.to.join(", ")} gesendet.` : `E-Mail an ${to.join(", ")} gesendet.`)
                            : "Versand ist ausgeschaltet – nichts verschickt, nur protokolliert.";
       closeModal();
@@ -10065,6 +10101,24 @@ function openInvoiceMail(inv) {
         await saveData(true);
       }
     },
+  });
+}
+function reminderMailTexts(inv, c) {
+  const comp = DB.settings.company;
+  const total = invoiceTotal(inv);
+  return {
+    subject: `Zahlungserinnerung: Rechnung ${inv.number} – ${comp.brand || "FreakyWood"}`,
+    text: `${plainGreeting(c)}\n\nsicher ist es nur untergegangen: Unsere Rechnung ${inv.number} vom ${fmtDate(inv.date)} über ${fmtCurrency(total)} war am ${fmtDate(inv.dueDate)} fällig. Die Rechnung hängen wir Ihnen zur Sicherheit noch einmal an.\n\nFalls Sie den Betrag bereits überwiesen haben, betrachten Sie diese Nachricht bitte als gegenstandslos. Andernfalls freuen wir uns über einen Ausgleich in den nächsten Tagen.\n\nBankverbindung:\n${comp.bankName || ""}\nIBAN: ${comp.iban || ""}\nBIC: ${comp.bic || ""}\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`,
+  };
+}
+function openReminderMail(inv) {
+  const c = customerById(inv.customerId);
+  const t = reminderMailTexts(inv, c);
+  openMailDialog({
+    title: "Zahlungserinnerung per E-Mail", kind: "erinnerung", ref: inv.id, docNumber: inv.number, customer: c,
+    subject: t.subject, text: t.text, filename: `Rechnung_${inv.number}.pdf`,
+    buildSheet: () => invoiceSheetHtml(inv),
+    afterSend: async (res) => { if (res.sent && res.mode === "live") inv.reminderSentAt = todayISO(); },
   });
 }
 function openOrderMail(order) {
@@ -10193,12 +10247,13 @@ async function fillMailSettingsCard() {
 
 /* ---------- Klicks + Nachbearbeitung nach jedem render() ---------- */
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-mail-send-invoice],[data-release-invoice],[data-mail-send-order],[data-mail-send-quote]");
+  const el = e.target.closest("[data-mail-send-invoice],[data-release-invoice],[data-mail-send-order],[data-mail-send-quote],[data-mail-remind-invoice]");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.mailSendInvoice) { const inv = invoiceById(el.dataset.mailSendInvoice); if (inv) openInvoiceMail(inv); }
   else if (el.dataset.releaseInvoice) { const inv = invoiceById(el.dataset.releaseInvoice); if (inv) openReleaseOnly(inv); }
   else if (el.dataset.mailSendOrder) { const o = orderById(el.dataset.mailSendOrder); if (o) openOrderMail(o); }
+  else if (el.dataset.mailRemindInvoice) { const inv = invoiceById(el.dataset.mailRemindInvoice); if (inv) openReminderMail(inv); }
   else if (el.dataset.mailSendQuote) { const q = quoteById(el.dataset.mailSendQuote); if (q) openQuoteMail(q); }
 });
 // Nach jedem Neuaufbau der Seite (egal ob über render() oder Teil-Aktualisierung) Karten nachladen
