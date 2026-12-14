@@ -1102,6 +1102,7 @@ textarea.mail-input{resize:vertical;line-height:1.45;}
   .inc-preview iframe{height:50vh;}
 }
 @media (max-width:700px){ .page-head .head-actions{flex-wrap:wrap;} }
+@media (max-width:700px){ .page-head .head-actions .btn[data-incoming-new]{flex-basis:100%;order:-1;} }
 </style>
 </head>
 <body>
@@ -3432,7 +3433,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.14.4"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.14.5"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -8264,8 +8265,12 @@ const NAV_GROUPS = [
     { tab: "stock", label: "Lager", icon: () => iconWarehouse(), also: ["stock-detail"], badge: () => lowStockItems().length, badgeSoft: true },
     { tab: "materials", label: "Material", icon: () => iconMaterial(), also: ["material-detail"], badge: () => lowStockMaterials().length, badgeSoft: true },
   ] },
-  { key: "finanzen", label: "Finanzen", items: [
-    { tab: "fibu", label: "FiBu", icon: () => iconEuro() },
+  { key: "finanzen", label: "Finanzen", go: { tab: "fibu", fibuTab: "uebersicht" }, items: [
+    { tab: "fibu", fibuTab: "uebersicht", label: "Übersicht", icon: () => iconEuro() },
+    { tab: "fibu", fibuTab: "eingang", label: "Eingangsrechnungen", icon: () => iconDoc(), badge: () => (typeof fibuIncomingBadge === "function" ? fibuIncomingBadge() : 0) },
+    { tab: "fibu", fibuTab: "buchungen", label: "Buchungen", icon: () => iconClipboard() },
+    { tab: "fibu", fibuTab: "lieferanten", label: "Lieferanten", icon: () => iconUsers() },
+    { tab: "fibu", fibuTab: "abschluss", label: "Abschluss & Steuer", icon: () => iconBell() },
   ] },
 ];
 
@@ -8277,13 +8282,16 @@ function navOpenGroups() {
 function setNavOpenGroups(list) {
   try { localStorage.setItem("fw_nav_open", JSON.stringify(list)); } catch (e) {}
 }
-function navItemActive(it) { return VIEW.tab === it.tab || (it.also || []).includes(VIEW.tab); }
+function navItemActive(it) {
+  if (it.fibuTab) return VIEW.tab === "fibu" && fibuMainTab(VIEW.fibuTab || "uebersicht") === it.fibuTab;
+  return VIEW.tab === it.tab || (it.also || []).includes(VIEW.tab);
+}
 
 function renderSidebarNav() {
   const open = navOpenGroups();
   const item = (it) => {
     const b = it.badge ? it.badge() : 0;
-    return `<div class="nav-item ${navItemActive(it) ? "active" : ""}" data-nav="${it.tab}">
+    return `<div class="nav-item ${navItemActive(it) ? "active" : ""}" ${it.fibuTab ? `data-fibu-tab="${it.fibuTab}"` : `data-nav="${it.tab}"`}>
       ${it.icon()}<span>${it.label}</span>${b ? `<span class="nav-badge ${it.badgeSoft ? "soft" : ""}">${b}</span>` : ""}</div>`;
   };
   return `
@@ -8311,6 +8319,13 @@ function renderSidebarNav() {
 function attachSidebarNavHandlers() {
   document.querySelectorAll("[data-nav-group]").forEach(btn => btn.addEventListener("click", () => {
     const key = btn.dataset.navGroup;
+    const gg = NAV_GROUPS.find(x => x.key === key);
+    if (gg && gg.go) {   // z. B. „Finanzen“: direkt in die FiBu-Übersicht springen
+      const list = navOpenGroups().filter(k => k !== key); list.push(key); setNavOpenGroups(list);
+      VIEW.fibuTab = gg.go.fibuTab;
+      go(gg.go.tab);
+      return;
+    }
     const grp = btn.closest(".nav-group");
     const nowOpen = !grp.classList.contains("open");
     grp.classList.toggle("open", nowOpen);
@@ -8838,7 +8853,8 @@ function renderFibu() {
   const years = fibuYears();
   const months = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
   const nIssues = fibuIssues(p).length;
-  const activeTab = sub === "euer" ? "abschluss" : sub;
+  const activeTab = fibuMainTab(sub);
+  const showPeriod = !["eingang", "lieferanten"].includes(activeTab);
   return `
   <div class="page-head">
     <div><h1>FiBu</h1><div class="sub">Einnahmen, Ausgaben &amp; Belege · ${esc(p.label)}</div></div>
@@ -8848,12 +8864,11 @@ function renderFibu() {
       <button class="btn btn-primary" data-incoming-new="1">${iconPlus()} Eingangsrechnung</button>
     </div>
   </div>
-  ${renderFibuSteps(p, sub)}
   <div class="toolbar fibu-toolbar no-print">
     <div class="seg">
-      ${FIBU_TABS.map(([k, l]) => `<button class="seg-btn ${activeTab === k ? "active" : ""}" data-fibu-tab="${k}">${l}${k === "pruefen" && nIssues ? ` <span class="seg-badge">${nIssues}</span>` : ""}${k === "eingang" && fibuIncomingBadge() ? ` <span class="seg-badge">${fibuIncomingBadge()}</span>` : ""}</button>`).join("")}
+      ${FIBU_TABS.map(([k, l]) => `<button class="seg-btn ${activeTab === k ? "active" : ""}" data-fibu-tab="${k}">${l}${k === "abschluss" && nIssues ? ` <span class="seg-badge">${nIssues}</span>` : ""}${k === "eingang" && fibuIncomingBadge() ? ` <span class="seg-badge">${fibuIncomingBadge()}</span>` : ""}</button>`).join("")}
     </div>
-    <div class="fb-period">
+    <div class="fb-period" style="${showPeriod ? "" : "display:none;"}">
       <select class="filter-select" id="fibuYear">${years.map(y => `<option ${y === p.year ? "selected" : ""}>${y}</option>`).join("")}</select>
       <select class="filter-select" id="fibuPart">
         <option value="jahr" ${p.part === "jahr" ? "selected" : ""}>Ganzes Jahr</option>
@@ -8862,6 +8877,7 @@ function renderFibu() {
       </select>
     </div>
   </div>
+  ${activeTab === "abschluss" ? renderFibuSteps(p, sub) : ""}
   ${sub === "eingang" ? renderFibuIncoming() : sub === "lieferanten" ? renderSuppliers() : sub === "buchungen" ? renderFibuList(p) : sub === "anlagen" ? renderFibuAssets(p) : sub === "euer" ? renderFibuEuer(p)
     : sub === "pruefen" ? renderFibuCheck(p) : sub === "abschluss" ? renderFibuClose(p) : renderFibuOverview(p)}
   `;
@@ -9627,9 +9643,11 @@ function renderTodayPanel() {
    FIBU – übersichtlicher: Ablauf in 4 Schritten
    ============================================================ */
 const FIBU_TABS = [
-  ["uebersicht", "Übersicht"], ["eingang", "Eingangsrechnungen"], ["buchungen", "Buchungen"], ["pruefen", "Prüfen"],
-  ["anlagen", "Anlagen"], ["lieferanten", "Lieferanten"], ["abschluss", "Abschluss & Export"],
+  ["uebersicht", "Übersicht"], ["eingang", "Eingangsrechnungen"], ["buchungen", "Buchungen"],
+  ["lieferanten", "Lieferanten"], ["abschluss", "Abschluss & Steuer"],
 ];
+const FIBU_CLOSE_SUBS = ["pruefen", "anlagen", "abschluss", "euer", "export"];
+function fibuMainTab(sub) { return FIBU_CLOSE_SUBS.includes(sub) ? "abschluss" : sub; }
 function fibuClosedMap() { return (DB.settings && DB.settings.fibuClosed && typeof DB.settings.fibuClosed === "object") ? DB.settings.fibuClosed : {}; }
 function fibuMonthClosed(dateISO) { return !!(dateISO && fibuClosedMap()[dateISO.slice(0, 7)]); }
 
@@ -9656,15 +9674,16 @@ function renderFibuSteps(p, sub) {
   const closed = fibuClosedMap();
   const y = p.year;
   const nClosed = Object.keys(closed).filter(k => k.startsWith(y + "-")).length;
+  const nAssets = fibuEntries().filter(isAsset).length;
   const steps = [
-    { n: 1, t: "Erfassen", s: "Ausgaben & Belege eintragen", tab: "buchungen", ok: null },
-    { n: 2, t: "Prüfen", s: nIssues ? `${nIssues} offene Punkte` : "alles vollständig", tab: "pruefen", ok: !nIssues, warn: !!nIssues },
+    { n: 1, t: "Prüfen", s: nIssues ? `${nIssues} offene Punkte` : "alles vollständig", tab: "pruefen", ok: !nIssues, warn: !!nIssues },
+    { n: 2, t: "Anlagen & AfA", s: nAssets ? `${nAssets} Anlagegüter` : "keine Anlagegüter", tab: "anlagen", ok: null },
     { n: 3, t: "Monat abschließen", s: `${nClosed} von 12 Monaten ${y}`, tab: "abschluss", ok: nClosed > 0 },
-    { n: 4, t: "An Steuerberater", s: "Liste + Belege exportieren", tab: "abschluss", ok: null },
+    { n: 4, t: "An Steuerberater", s: "EÜR, Liste + Belege", tab: "euer", ok: null },
   ];
-  const activeTab = sub === "euer" || sub === "export" ? "abschluss" : sub;
+  const activeTab = sub === "export" ? "abschluss" : sub;
   return `<div class="fb-steps no-print">${steps.map(s => `
-    <button type="button" class="fb-step ${s.tab === activeTab && (s.n !== 4) ? "active" : ""} ${s.warn ? "warn" : s.ok ? "ok" : ""}" data-fibu-tab="${s.tab}">
+    <button type="button" class="fb-step ${s.tab === activeTab ? "active" : ""} ${s.warn ? "warn" : s.ok ? "ok" : ""}" data-fibu-tab="${s.tab}">
       <span class="fs-n">${s.warn ? "!" : s.ok ? "✓" : s.n}</span><span class="fs-t"><b>${s.t}</b><small>${esc(s.s)}</small></span>
     </button>`).join('<span class="fs-arrow">›</span>')}</div>`;
 }
