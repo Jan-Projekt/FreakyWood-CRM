@@ -1021,6 +1021,38 @@ mark{background:#FFF1A8;color:inherit;border-radius:2px;padding:0 1px;}
   .chk-row{flex-direction:column;align-items:flex-start;}
   .page-head .head-actions .btn{min-width:0;}
 }
+/* ---- E-Mail-Versand ---- */
+.stamp.entwurf{background:#eef1f6;color:#44506a;border-color:#c9d1e0;}
+.draft-card{border-left:4px solid #8a96ad;background:#f4f6fa;font-size:13px;}
+.mail-mode{font-size:12.5px;padding:8px 12px;border-radius:8px;margin:6px 0 12px;}
+.mail-mode-aus{background:#f1f1f1;color:#444;border:1px solid #ddd;}
+.mail-mode-test{background:#fff6e0;color:#7a5400;border:1px solid #f0d48a;}
+.mail-mode-live{background:#e8f4ec;color:#1f5e35;border:1px solid #b5dcc2;}
+.mail-dlg{display:flex;flex-direction:column;gap:10px;}
+.mail-row{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:start;}
+.mail-row>label{font-size:12px;font-weight:600;color:var(--ink-soft);padding-top:8px;}
+.mail-ro{font-size:13px;padding:7px 0;}
+.mail-input{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;}
+textarea.mail-input{resize:vertical;line-height:1.45;}
+.mail-warn{font-size:12px;color:var(--rust);margin-top:4px;}
+.mail-att{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;padding-top:4px;}
+.mail-note{font-size:12.5px;background:#fff6e0;border:1px solid #f0d48a;border-radius:8px;padding:8px 12px;}
+.mail-status{font-size:13px;padding:8px 12px;border-radius:8px;background:#f4f6fa;}
+.mail-status.err{background:var(--rust-tint);color:var(--rust);}
+.mail-set-row{display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center;margin:10px 0;}
+.mail-set-row>label{font-size:12.5px;font-weight:600;color:var(--ink-soft);}
+.mail-user-row{display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap;}
+.mail-log-table{font-size:12.5px;}
+.mail-st{font-weight:600;}
+.mail-st-gesendet{color:var(--sage);}
+.mail-st-fehler{color:var(--rust);}
+.mail-st-nicht_gesendet{color:var(--ink-faint);}
+#modalOverlay .modal:has(.mail-dlg){max-width:720px;width:calc(100vw - 32px);}
+@media (max-width:700px){
+  .mail-row,.mail-set-row{grid-template-columns:1fr;gap:4px;}
+  .mail-row>label{padding-top:0;}
+}
+.invoice-items td.num{white-space:nowrap;}
 </style>
 </head>
 <body>
@@ -3351,7 +3383,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.14.1"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.14.2"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -3914,7 +3946,7 @@ function iconMaterial(){return `<svg viewBox="0 0 24 24" fill="none" stroke="cur
 function renderDashboard() {
   const years = Array.from(new Set(DB.invoices.map(i => i.date.slice(0, 4)))).sort();
   const selYear = VIEW.dashYear || years[years.length - 1] || String(new Date().getFullYear());
-  const invs = DB.invoices.filter(i => i.date.slice(0, 4) === selYear && i.status !== "storniert" && (i.type||"rechnung") === "rechnung");
+  const invs = DB.invoices.filter(i => i.date.slice(0, 4) === selYear && i.status !== "storniert" && !i.draft && (i.type||"rechnung") === "rechnung");
 
   const totalRevenue = invs.reduce((s, i) => s + invoiceTotal(i), 0);
   const openAmount = invs.filter(i => i.status === "offen").reduce((s, i) => s + invoiceTotal(i), 0);
@@ -4081,7 +4113,7 @@ function renderCustomers() {
       <thead><tr><th>Name</th><th>Ort</th><th class="num">Rechnungen</th><th class="num">Umsatz</th><th></th></tr></thead>
       <tbody>
         ${list.length ? list.map(c => {
-          const custInvs = DB.invoices.filter(i => i.customerId === c.id && (i.type||"rechnung") === "rechnung");
+          const custInvs = DB.invoices.filter(i => i.customerId === c.id && !i.draft && (i.type||"rechnung") === "rechnung");
           const revenue = custInvs.reduce((s,i)=>s+invoiceTotal(i),0);
           return `
           <tr class="clickable" data-goto-customer="${c.id}">
@@ -4217,6 +4249,7 @@ function invoiceStatusOptionsHtml(type, currentStatus) {
   return keys.map(k => `<option value="${k}" ${k===selectedKey?"selected":""}>${esc(map[k].label)}</option>`).join("");
 }
 function statusStamp(inv) {
+  if (inv && inv.draft) return `<span class="stamp entwurf">Entwurf</span>`;
   if (isOverdue(inv)) {
     return `<span class="stamp ueberfaellig">Überfällig</span>`;
   }
@@ -4268,7 +4301,7 @@ function renderProducts() {
       <thead><tr><th>Artikel</th><th>Einheit</th><th class="num">Standardpreis</th><th class="num">Marge</th><th class="num">Verkauft (Stk.)</th><th></th></tr></thead>
       <tbody>
         ${list.length ? list.map(p => {
-          const sold = DB.invoices.filter(i => (i.type||"rechnung")==="rechnung").reduce((s,i)=> s + i.items.filter(it=>it.description===p.name).reduce((s2,it)=>s2+(Number(it.qty)||0),0), 0);
+          const sold = DB.invoices.filter(i => (i.type||"rechnung")==="rechnung" && !i.draft).reduce((s,i)=> s + i.items.filter(it=>it.description===p.name).reduce((s2,it)=>s2+(Number(it.qty)||0),0), 0);
           const cost = Number(p.costPrice) || 0;
           const margin = (Number(p.price) || 0) - cost;
           return `
@@ -4673,6 +4706,7 @@ function renderOrderDetail(id) {
         <option value="abgerechnet" ${order.status==="abgerechnet"?"selected":""} disabled>Abgerechnet</option>
       </select>
       <button class="btn" data-nav="order-edit" data-nav-id="${order.id}">${iconEdit()} Bearbeiten</button>
+      <button class="btn btn-primary" data-mail-send-order="${order.id}">${iconMail()} Auftragsbestätigung per E-Mail</button>
       ${isAdmin() ? `<button class="btn btn-danger" data-delete-order="${order.id}">${iconTrash()}</button>` : ""}
     </div>
   </div>
@@ -4688,6 +4722,8 @@ function renderOrderDetail(id) {
     </div>
   `}
 
+  ${order.confirmationSentAt ? `<div class="card" style="font-size:12.5px;color:var(--ink-soft);">Auftragsbestätigung gesendet am ${fmtDate(order.confirmationSentAt.slice(0,10))} an ${esc(order.confirmationSentTo || "")}.</div>` : ""}
+  ${mailLogSlot(order.id)}
   <div class="card">
     <h2>Positionen</h2>
     <table>
@@ -4797,11 +4833,13 @@ function renderQuoteDetail(id) {
       </select>
       <button class="btn" data-nav="quote-edit" data-nav-id="${quote.id}">${iconEdit()} Bearbeiten</button>
       <button class="btn" id="btnPrintQuote">${iconPrint()} Drucken / PDF</button>
-      <button class="btn" data-mail-quote="${quote.id}">${iconMail()} E-Mail vorbereiten</button>
+      <button class="btn btn-primary" data-mail-send-quote="${quote.id}">${iconMail()} Per E-Mail senden</button>
+      <button class="btn" data-mail-quote="${quote.id}" title="Öffnet dein eigenes Mailprogramm">${iconMail()} Mailprogramm</button>
       ${isAdmin() ? `<button class="btn btn-danger" data-delete-quote="${quote.id}">${iconTrash()}</button>` : ""}
     </div>
   </div>
 
+  ${mailLogSlot(quote.id)}
   ${linkedOrder ? `
     <div class="card no-print" style="border-left:3px solid var(--ink);">
       <p style="font-size:13px;margin:0;">Bereits umgewandelt in Auftrag <a href="#" data-goto-order="${linkedOrder.id}" style="font-weight:600;color:var(--ink);">${esc(linkedOrder.number)}</a>.</p>
@@ -5025,12 +5063,17 @@ function renderInvoiceDetail(id) {
   <div class="page-head no-print">
     <div><h1>${docLabel} ${esc(inv.number)}</h1><div class="sub">${esc(customerName(c))} · ${fmtDate(inv.date)} · erstellt von ${esc(inv.createdBy || "—")}</div></div>
     <div class="head-actions">
+      ${inv.draft ? `
+      <button class="btn" data-nav="invoice-edit" data-nav-id="${inv.id}">${iconEdit()} Bearbeiten</button>
+      <button class="btn" data-release-invoice="${inv.id}">Nur freigeben</button>
+      <button class="btn btn-primary" data-mail-send-invoice="${inv.id}">${iconMail()} Freigeben &amp; per E-Mail senden</button>` : `
       <select id="statusChanger" data-invoice-id="${inv.id}" class="btn" style="font-family:inherit;">
         ${invoiceStatusOptionsHtml(inv.type, inv.status)}
       </select>
       <button class="btn" data-nav="invoice-edit" data-nav-id="${inv.id}">${iconEdit()} Bearbeiten</button>
       <button class="btn" id="btnPrintInvoice">${iconPrint()} Drucken / PDF</button>
-      <button class="btn" data-mail-invoice="${inv.id}">${iconMail()} E-Mail vorbereiten</button>
+      <button class="btn btn-primary" data-mail-send-invoice="${inv.id}">${iconMail()} Per E-Mail senden</button>
+      <button class="btn" data-mail-invoice="${inv.id}" title="Öffnet dein eigenes Mailprogramm">${iconMail()} Mailprogramm</button>`}
       <button class="btn btn-danger" data-delete-invoice="${inv.id}">${iconTrash()}</button>
     </div>
   </div>
@@ -5059,8 +5102,10 @@ function renderInvoiceDetail(id) {
     </div>
   `) : ""}
 
-  ${renderInvoicePaidCard(inv)}
-  ${renderInvoiceDunningCard(inv)}
+  ${inv.draft ? `<div class="card no-print draft-card"><b>Entwurf</b> – diese Rechnung hat noch keine Rechnungsnummer und zählt noch nicht im Umsatz. Mit „Freigeben &amp; per E-Mail senden“ bekommt sie die nächste Nummer und das heutige Datum.</div>` : ""}
+  ${inv.draft ? "" : renderInvoicePaidCard(inv)}
+  ${inv.draft ? "" : renderInvoiceDunningCard(inv)}
+  ${mailLogSlot(inv.id)}
 
   <div class="invoice-sheet" id="invoiceSheet" style="${letterheadSheetStyle()}">
     ${renderLetterhead()}
@@ -5078,7 +5123,7 @@ function renderInvoiceDetail(id) {
       </div>
 
       <div class="invoice-meta">
-        <h1>Rechnung Nr. ${esc(inv.number)}</h1>
+        <h1>${inv.draft ? "Rechnung – ENTWURF" : `Rechnung Nr. ${esc(inv.number)}`}</h1>
         <div class="date">Rechnungsdatum: ${fmtDate(inv.date)}</div>
         <div class="date">Liefer-/Leistungsdatum: ${fmtDate(inv.performanceDate || inv.date)}</div>
         ${renderInvoiceObjectMeta(inv)}
@@ -5545,6 +5590,7 @@ function renderSettings() {
     </form>
   </div>
   ${renderSecurityCard()}
+  ${renderMailSettingsCard()}
   ${renderOwnPinCard()}
   ${renderUsersCard()}
   ${renderDunningSettingsCard()}
@@ -6546,6 +6592,7 @@ function wireInvoiceForm() {
       const inv = invoiceById(editId);
       if (manualNumber) inv.number = manualNumber;
       Object.assign(inv, payload);
+      if (inv.draft) inv.status = "entwurf";
       await saveData();
       showToast("Aktualisiert");
       go("invoice-detail", editId);
@@ -6566,7 +6613,14 @@ function wireInvoiceForm() {
         if (DB.settings.seqYear !== info.year) { DB.settings.seqYear = info.year; DB.settings.nextSeq = info.seq + 1; }
         else { DB.settings.nextSeq = info.seq + 1; }
       }
+      const makeDraft = docType !== "lieferschein" && !manualNumber && invoiceDraftsEnabled();
+      if (makeDraft) {
+        // Nummernkreis NICHT weiterschieben – die echte Nummer gibt es erst beim Freigeben
+        DB.settings.nextSeq = Math.max(1, (DB.settings.nextSeq || 1) - 1);
+        number = "ENTWURF-" + Date.now().toString(36).toUpperCase().slice(-5);
+      }
       const newInv = { id: uid("i"), number, createdBy: CURRENT_USER ? CURRENT_USER.name : "Unbekannt", ...payload };
+      if (makeDraft) { newInv.draft = true; newInv.status = "entwurf"; }
       DB.invoices.push(newInv);
       if (VIEW.prefillOrder) {
         const ord = orderById(VIEW.prefillOrder);
@@ -6584,7 +6638,7 @@ function wireInvoiceForm() {
         VIEW.prefillLieferschein = null;
       }
       await saveData();
-      showToast(docType === "lieferschein" ? "Lieferschein erstellt" : "Rechnung erstellt");
+      showToast(docType === "lieferschein" ? "Lieferschein erstellt" : (newInv.draft ? "Rechnungsentwurf gespeichert" : "Rechnung erstellt"));
       go("invoice-detail", newInv.id);
     }
   });
@@ -9651,6 +9705,510 @@ async function boot() {
 
 installGlobalKeys();
 boot();
+
+
+/* ============================================================
+   E-MAIL-VERSAND (über Supabase-Funktion "send-mail", Postfach info@freakywood.de)
+   - nichts wird automatisch verschickt: immer nur per Knopf + Vorschau
+   - Versand-Modus aus der Datenbank: aus | test | live
+   - Rechnungen: zuerst Entwurf, Nummer erst bei "Freigeben"
+   ============================================================ */
+const MAIL_FUNCTION_URL = SUPABASE_URL + "/functions/v1/send-mail";
+let MAIL_INFO = null;          // { mode, from, user, reply_to, users? }
+let MAIL_INFO_ERR = "";
+const MAIL_LOG_CACHE = {};     // ref -> Liste
+
+function isDraft(inv) { return !!(inv && inv.draft); }
+function invoiceDraftsEnabled() { return !(DB.settings && DB.settings.invoiceDrafts === false); }
+
+async function loadMailInfo(force) {
+  if (MAIL_INFO && !force) return MAIL_INFO;
+  try { MAIL_INFO = await rpc("crm_mail_info", { p_token: SESSION_TOKEN }); MAIL_INFO_ERR = ""; }
+  catch (e) {
+    MAIL_INFO = null;
+    MAIL_INFO_ERR = isSetupMissingError(e) ? "Schritt 5 (5_mail_versand.sql) ist in Supabase noch nicht ausgeführt." : (e.message || String(e));
+  }
+  return MAIL_INFO;
+}
+
+const MAIL_MODES = {
+  aus:  { label: "Aus", text: "Versand ist ausgeschaltet – es wird nichts verschickt, nur protokolliert.", cls: "mail-mode-aus" },
+  test: { label: "Testmodus", text: "Testmodus – die Mail geht NUR an deine eigene Adresse, nicht an den Kunden.", cls: "mail-mode-test" },
+  live: { label: "Aktiv", text: "Versand aktiv – die Mail geht an den Kunden. Kopie an info@freakywood.de.", cls: "mail-mode-live" },
+};
+function mailModeBanner(mode) {
+  const m = MAIL_MODES[mode] || MAIL_MODES.aus;
+  return `<div class="mail-mode ${m.cls}"><b>${esc(m.label)}:</b> ${esc(m.text)}</div>`;
+}
+function validEmail(s) { return /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(s || "").trim()); }
+
+/* ---------- PDF aus dem Briefpapier-Blatt erzeugen ---------- */
+async function loadPdfLibs() {
+  await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
+  await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+}
+async function sheetHtmlToPdf(sheetHtml) {
+  await loadPdfLibs();
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+  const holder = document.createElement("div");
+  holder.style.cssText = "position:fixed;left:-30000px;top:0;width:210mm;background:#fff;z-index:-1;";
+  holder.innerHTML = sheetHtml;
+  document.body.appendChild(holder);
+  const sheet = holder.querySelector(".invoice-sheet") || holder.firstElementChild;
+  sheet.removeAttribute("id");
+  sheet.style.border = "none"; sheet.style.boxShadow = "none"; sheet.style.borderRadius = "0"; sheet.style.margin = "0";
+  try {
+    const canvas = await window.html2canvas(sheet, { scale: 3, backgroundColor: "#ffffff", useCORS: true, logging: false, windowWidth: 1400 });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true });
+    const pageHpx = Math.round(canvas.width * 297 / 210);
+    const pages = Math.max(1, Math.ceil((canvas.height - 4) / pageHpx));
+    for (let p = 0; p < pages; p++) {
+      const part = document.createElement("canvas");
+      part.width = canvas.width;
+      part.height = Math.min(pageHpx, canvas.height - p * pageHpx);
+      const ctx = part.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, part.width, part.height);
+      ctx.drawImage(canvas, 0, p * pageHpx, part.width, part.height, 0, 0, part.width, part.height);
+      if (p > 0) pdf.addPage();
+      pdf.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 210, part.height * 210 / part.width, undefined, "FAST");
+    }
+    pdf.setProperties({ title: "FreakyWood", creator: "FreakyWood CRM" });
+    return { blob: pdf.output("blob"), pages };
+  } finally {
+    holder.remove();
+  }
+}
+function blobToBase64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(",")[1] || "");
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+}
+
+/* ---------- Dokument-Blätter (HTML) ---------- */
+function invoiceSheetHtml(inv, overrides) {
+  const backup = {};
+  if (overrides) for (const k in overrides) { backup[k] = inv[k]; inv[k] = overrides[k]; }
+  try {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = renderInvoiceDetail(inv.id);
+    const sheet = tmp.querySelector("#invoiceSheet");
+    return sheet ? sheet.outerHTML : "";
+  } finally {
+    if (overrides) for (const k in backup) { if (backup[k] === undefined) delete inv[k]; else inv[k] = backup[k]; }
+  }
+}
+function renderOrderConfirmationSheet(order, c) {
+  const comp = DB.settings.company;
+  const total = orderTotal(order);
+  const obj = c && hasObjectAddress(c.objectAddress) && c.objectAddress.onInvoice !== false ? c.objectAddress : null;
+  return `
+  <div class="invoice-sheet" style="${letterheadSheetStyle()}">
+    ${renderLetterhead()}
+    <div class="invoice-body">
+      <div class="invoice-return-line">${esc(comp.name)} · ${esc(comp.street)} · ${esc(comp.zip)} ${esc(comp.city)}</div>
+      <div class="invoice-addr-block">
+        <div class="addr">
+          <b>${esc(c ? c.name : "Unbekannter Kunde")}</b><br>
+          ${c && c.company ? esc(c.company) + "<br>" : ""}
+          ${c ? esc(c.street) : ""}<br>
+          ${c ? esc(c.zip) + " " + esc(c.city) : ""}
+        </div>
+      </div>
+      <div class="invoice-meta">
+        <h1>Auftragsbestätigung</h1>
+        <div class="date">Auftrags-Nr.: ${esc(order.number)}</div>
+        <div class="date">Datum: ${fmtDate(todayISO())}</div>
+        ${obj ? renderInvoiceObjectMeta({ objectAddress: obj }) : ""}
+      </div>
+      <div class="invoice-header-spacer"></div>
+      <div class="dun-letter-text quote-text">
+        <p>${letterGreeting(c)}</p>
+        <p>vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihnen den Auftrag Nr. ${esc(order.number)} vom ${fmtDate(order.date)}. Ihr Auftrag ist bei uns angelegt und wird jetzt bearbeitet.</p>
+      </div>
+      <table class="invoice-items" style="margin-top:14px;">
+        <thead><tr><th style="width:6%">POS</th><th>Beschreibung</th><th class="num" style="width:14%">Anzahl</th><th class="num" style="width:14%">Preis</th><th class="num" style="width:16%">Summe</th></tr></thead>
+        <tbody>
+          ${order.items.map((it, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td>${esc(it.description)}</td>
+              <td class="num">${it.qty}</td>
+              <td class="num">${fmtCurrency(it.price)}</td>
+              <td class="num">${fmtCurrency((Number(it.qty) || 0) * (Number(it.price) || 0))}</td>
+            </tr>`).join("")}
+          <tr class="total-row"><td colspan="4" style="text-align:right">Auftragssumme</td><td class="num">${fmtCurrency(total)}</td></tr>
+        </tbody>
+      </table>
+      ${comp.kleinunternehmer ? `<div class="invoice-vat-note">MwSt. wird nicht ausgewiesen (Kleinunternehmer, §19 UStG)</div>` : ""}
+      <div class="invoice-footnote">
+        Die Rechnung erhalten Sie nach Fertigstellung. Bei Fragen zu Ihrem Auftrag sind wir gern für Sie da.<br><br>
+        Mit freundlichen Grüßen<br>Ihr FreakyWood Team
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- Mail-Texte ---------- */
+function plainGreeting(c) { return letterGreeting(c).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
+function mailRecipientOptions(c) {
+  const list = [];
+  if (c && c.email) list.push({ label: `${c.name} (Hauptkontakt)`, email: c.email.trim() });
+  ((c && c.contacts) || []).forEach(ct => { if (ct.email) list.push({ label: `${ct.name || ct.email}${ct.role ? " – " + ct.role : ""}`, email: ct.email.trim() }); });
+  return list;
+}
+function invoiceMailTexts(inv, c, number, date, dueDate) {
+  const comp = DB.settings.company;
+  const isL = inv.type === "lieferschein";
+  const total = invoiceTotal(inv);
+  const subject = `${isL ? "Lieferschein" : "Rechnung"} ${number} – ${comp.brand || "FreakyWood"}`;
+  let text = `${plainGreeting(c)}\n\n`;
+  if (isL) text += `anbei erhalten Sie den Lieferschein ${number} vom ${fmtDate(date)}.`;
+  else {
+    text += `vielen Dank für Ihren Auftrag. Anbei erhalten Sie unsere Rechnung ${number} vom ${fmtDate(date)} über ${fmtCurrency(total)}.`;
+    if (inv.paymentMethod === "bar" || inv.status === "bezahlt") text += `\nDer Betrag ist bereits beglichen – vielen Dank!`;
+    else text += `\n\nBitte überweisen Sie den Betrag${dueDate ? ` bis zum ${fmtDate(dueDate)}` : ""} auf das in der Rechnung angegebene Konto${comp.iban ? ` (IBAN ${comp.iban})` : ""}.`;
+  }
+  text += `\n\nBei Fragen antworten Sie einfach auf diese E-Mail.\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`;
+  return { subject, text };
+}
+function orderMailTexts(order, c) {
+  const comp = DB.settings.company;
+  return {
+    subject: `Auftragsbestätigung ${order.number} – ${comp.brand || "FreakyWood"}`,
+    text: `${plainGreeting(c)}\n\nvielen Dank für Ihren Auftrag! Wir haben ihn unter der Nummer ${order.number} angelegt und beginnen jetzt mit der Bearbeitung.\n\nIm Anhang finden Sie die Auftragsbestätigung mit allen Positionen. Die Rechnung erhalten Sie nach Fertigstellung.\n\nBei Fragen antworten Sie einfach auf diese E-Mail und nennen Sie bitte die Auftragsnummer ${order.number}.\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`,
+  };
+}
+function quoteMailTexts(quote, c) {
+  const comp = DB.settings.company;
+  return {
+    subject: `Angebot ${quote.number} – ${comp.brand || "FreakyWood"}`,
+    text: `${plainGreeting(c)}\n\nvielen Dank für Ihre Anfrage. Anbei erhalten Sie unser Angebot ${quote.number} über ${fmtCurrency(quoteTotal(quote))}. Das Angebot ist gültig bis zum ${fmtDate(quoteValidUntil(quote))}.\n\nÜber Ihren Auftrag würden wir uns sehr freuen. Bei Fragen antworten Sie einfach auf diese E-Mail.\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`,
+  };
+}
+
+/* ---------- Der Vorschau-Dialog ----------
+   opts = { title, kind, ref, docNumber, customer, subject, text, filename,
+            buildSheet: () => html, confirmNote, sendLabel(mode),
+            beforeSend: async () => ({ sheetHtml?, docNumber?, filename?, subject?, text? }) | false,
+            afterSend: async (result, to) => {} }
+*/
+async function openMailDialog(opts) {
+  if (!SESSION_TOKEN) { showToast("Bitte zuerst anmelden"); return; }
+  const info = await loadMailInfo(true);
+  if (!info) { openModal(`<h2>E-Mail-Versand</h2><p style="font-size:13.5px;">${esc(MAIL_INFO_ERR || "Der E-Mail-Versand ist noch nicht eingerichtet.")}</p><div class="modal-actions"><button class="btn" id="mdClose">Schließen</button></div>`); document.getElementById("mdClose").onclick = closeModal; return; }
+  const c = opts.customer;
+  const options = mailRecipientOptions(c);
+  const first = options[0] ? options[0].email : "";
+  const mode = info.mode || "aus";
+  const sendLabel = opts.sendLabel ? opts.sendLabel(mode) : (mode === "live" ? "Jetzt senden" : mode === "test" ? "Testmail an mich senden" : "Senden (Versand ist aus)");
+  openModal(`
+    <h2>${esc(opts.title)}</h2>
+    ${mailModeBanner(mode)}
+    <div class="mail-dlg">
+      <div class="mail-row"><label>Von</label><div class="mail-ro">FreakyWood &lt;${esc(info.from || "info@freakywood.de")}&gt;</div></div>
+      <div class="mail-row"><label>Antworten an</label><div class="mail-ro">${info.reply_to ? esc(info.reply_to) : `<span style="color:var(--rust);">keine Adresse hinterlegt – Einstellungen → E-Mail-Versand</span>`}</div></div>
+      <div class="mail-row"><label>An</label>
+        <div>
+          ${options.length > 1 ? `<select id="mdToPick" class="mail-input" style="margin-bottom:6px;">${options.map(o => `<option value="${esc(o.email)}">${esc(o.label)} – ${esc(o.email)}</option>`).join("")}<option value="">Andere Adresse…</option></select>` : ""}
+          <input type="text" id="mdTo" class="mail-input" value="${esc(first)}" placeholder="kunde@beispiel.de">
+          <div id="mdToWarn" class="mail-warn" style="${first ? "display:none" : ""}">Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen (oder im Kunden speichern).</div>
+        </div>
+      </div>
+      <div class="mail-row"><label>Betreff</label><input type="text" id="mdSubject" class="mail-input" value="${esc(opts.subject)}"></div>
+      <div class="mail-row"><label>Text</label><textarea id="mdText" class="mail-input" rows="11">${esc(opts.text)}</textarea></div>
+      <div class="mail-row"><label>Anhang</label>
+        <div class="mail-att"><span class="mail-att-name">📄 <b id="mdAttName">${esc(opts.filename)}</b> <span id="mdAttInfo" class="fb-desc"></span></span>
+          <button type="button" class="btn btn-sm" id="mdPreview">PDF ansehen</button></div>
+      </div>
+      ${opts.confirmNote ? `<div class="mail-note">${opts.confirmNote}</div>` : ""}
+      <div id="mdStatus" class="mail-status" style="display:none"></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="mdCancel">Abbrechen</button>
+      <button type="button" class="btn btn-primary" id="mdSend">${esc(sendLabel)}</button>
+    </div>
+  `);
+  const $ = (id) => document.getElementById(id);
+  $("mdCancel").onclick = closeModal;
+  const pick = $("mdToPick");
+  if (pick) pick.onchange = () => { $("mdTo").value = pick.value; if (!pick.value) $("mdTo").focus(); checkTo(); };
+  const checkTo = () => {
+    const v = $("mdTo").value.split(",").map(s => s.trim()).filter(Boolean);
+    const ok = v.length > 0 && v.every(validEmail);
+    $("mdToWarn").style.display = ok ? "none" : "";
+    $("mdToWarn").textContent = v.length ? "Bitte eine gültige E-Mail-Adresse eingeben." : "Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen (oder im Kunden speichern).";
+    return ok;
+  };
+  $("mdTo").oninput = checkTo;
+  const status = (msg, kind) => { const s = $("mdStatus"); s.style.display = msg ? "" : "none"; s.className = "mail-status " + (kind || ""); s.innerHTML = msg || ""; };
+
+  $("mdPreview").onclick = async () => {
+    const btn = $("mdPreview"); btn.disabled = true; btn.textContent = "PDF wird erstellt…";
+    const win = window.open("", "_blank");
+    try {
+      const { blob, pages } = await sheetHtmlToPdf(opts.buildSheet());
+      $("mdAttInfo").textContent = `(${pages} Seite${pages > 1 ? "n" : ""}, ${Math.round(blob.size / 1024)} KB)`;
+      const url = URL.createObjectURL(blob);
+      if (win) win.location.href = url; else window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) { if (win) win.close(); status("PDF konnte nicht erstellt werden: " + esc(e.message || e), "err"); }
+    btn.disabled = false; btn.textContent = "PDF ansehen";
+  };
+
+  $("mdSend").onclick = async () => {
+    if (!checkTo()) { $("mdTo").focus(); return; }
+    const to = $("mdTo").value.split(",").map(s => s.trim()).filter(Boolean);
+    let subject = $("mdSubject").value.trim(), text = $("mdText").value;
+    if (!subject) { status("Bitte einen Betreff eingeben.", "err"); return; }
+    const btn = $("mdSend"); btn.disabled = true; $("mdCancel").disabled = true;
+    try {
+      let sheetHtml = null, docNumber = opts.docNumber, filename = opts.filename;
+      if (opts.beforeSend) {
+        status("Dokument wird vorbereitet…");
+        const r = await opts.beforeSend({ subject, text });
+        if (r === false) { btn.disabled = false; $("mdCancel").disabled = false; status(""); return; }
+        if (r) { sheetHtml = r.sheetHtml || null; docNumber = r.docNumber || docNumber; filename = r.filename || filename; subject = r.subject || subject; text = r.text || text; }
+      }
+      status("PDF wird erstellt…");
+      const { blob } = await sheetHtmlToPdf(sheetHtml || opts.buildSheet());
+      const base64 = await blobToBase64(blob);
+      status(mode === "aus" ? "Wird protokolliert…" : "Wird gesendet…");
+      const resp = await fetch(MAIL_FUNCTION_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+        body: JSON.stringify({ token: SESSION_TOKEN, kind: opts.kind, ref: opts.ref, docNumber, to, subject, text,
+                               attachment: { filename, base64, mime: "application/pdf" } }),
+      });
+      let res = null;
+      try { res = await resp.json(); } catch (e) { res = { ok: false, error: "Server antwortet nicht (HTTP " + resp.status + "). Ist die Funktion „send-mail“ eingerichtet?" }; }
+      if (!res.ok) {
+        if (/SESSION_INVALID/.test(res.error || "")) { handleSessionExpired(); return; }
+        throw new Error(res.error || "Unbekannter Fehler");
+      }
+      delete MAIL_LOG_CACHE[opts.ref];
+      if (opts.afterSend) await opts.afterSend(res, to);
+      const msg = res.sent ? (res.mode === "test" ? `Testmail an ${res.to.join(", ")} gesendet.` : `E-Mail an ${to.join(", ")} gesendet.`)
+                           : "Versand ist ausgeschaltet – nichts verschickt, nur protokolliert.";
+      closeModal();
+      showToast(msg);
+      render();
+    } catch (e) {
+      status("Nicht gesendet: " + esc(e.message || String(e)), "err");
+      btn.disabled = false; $("mdCancel").disabled = false;
+    }
+  };
+}
+
+/* ---------- Rechnung: Entwurf freigeben ---------- */
+function releaseInfo(inv) {
+  const today = todayISO();
+  const oldDate = inv.date || today;
+  const days = inv.dueDate ? Math.round((new Date(inv.dueDate) - new Date(oldDate)) / 86400000) : null;
+  const keepNumber = inv.number && !/^ENTWURF/i.test(inv.number);
+  const number = keepNumber ? inv.number : nextInvoiceNumber(today).number;
+  return { date: today, dueDate: days != null && days >= 0 ? addDaysISO(today, days) : (inv.dueDate || ""), number, keepNumber,
+           performanceDate: inv.performanceDate || oldDate };
+}
+async function releaseInvoice(inv) {
+  if (!isDraft(inv)) return inv;
+  const r = releaseInfo(inv);
+  if (!r.keepNumber) {
+    const info = nextInvoiceNumber(r.date);
+    r.number = info.number;
+    if (DB.settings.seqYear !== info.year) { DB.settings.seqYear = info.year; DB.settings.nextSeq = info.seq + 1; }
+    else DB.settings.nextSeq = info.seq + 1;
+  }
+  inv.number = r.number; inv.date = r.date; inv.dueDate = r.dueDate; inv.performanceDate = r.performanceDate;
+  inv.draft = false; if (inv.status === "entwurf" || !inv.status) inv.status = "offen";
+  inv.releasedAt = new Date().toISOString(); inv.releasedBy = CURRENT_USER ? CURRENT_USER.name : "";
+  await saveData();
+  return inv;
+}
+function openReleaseOnly(inv) {
+  const r = releaseInfo(inv);
+  openModal(`
+    <h2>Rechnung freigeben</h2>
+    <p style="font-size:13.5px;">Der Entwurf wird zur Rechnung <b>${esc(r.number)}</b> mit Rechnungsdatum <b>${fmtDate(r.date)}</b>${r.dueDate ? ` (fällig ${fmtDate(r.dueDate)})` : ""}. Danach ist die Nummer vergeben.</p>
+    <p style="font-size:12.5px;color:var(--ink-faint);">Es wird <b>keine</b> E-Mail verschickt.</p>
+    <div class="modal-actions"><button class="btn" id="rlCancel">Abbrechen</button><button class="btn btn-primary" id="rlOk">Freigeben</button></div>`);
+  document.getElementById("rlCancel").onclick = closeModal;
+  document.getElementById("rlOk").onclick = async () => { await releaseInvoice(inv); closeModal(); showToast(`Rechnung ${inv.number} freigegeben`); render(); };
+}
+function openInvoiceMail(inv) {
+  const c = customerById(inv.customerId);
+  const draft = isDraft(inv);
+  const r = draft ? releaseInfo(inv) : { number: inv.number, date: inv.date, dueDate: inv.dueDate };
+  const docLabel = inv.type === "lieferschein" ? "Lieferschein" : "Rechnung";
+  const t = invoiceMailTexts(inv, c, r.number, r.date, r.dueDate);
+  openMailDialog({
+    title: draft ? "Rechnung freigeben & per E-Mail senden" : `${docLabel} per E-Mail senden`,
+    kind: inv.type === "lieferschein" ? "lieferschein" : "rechnung", ref: inv.id, docNumber: r.number, customer: c,
+    subject: t.subject, text: t.text, filename: `${docLabel}_${r.number}.pdf`,
+    confirmNote: draft ? `Beim Senden wird der Entwurf freigegeben: Rechnungs-Nr. <b>${esc(r.number)}</b>, Rechnungsdatum <b>${fmtDate(r.date)}</b>. Die Nummer ist danach vergeben – auch wenn der Versand ausgeschaltet ist oder fehlschlägt.` : "",
+    sendLabel: draft ? (m) => m === "live" ? "Freigeben & jetzt senden" : m === "test" ? "Freigeben & Testmail an mich" : "Freigeben (Versand ist aus)" : null,
+    buildSheet: () => invoiceSheetHtml(inv, draft ? { number: r.number, date: r.date, dueDate: r.dueDate, performanceDate: r.performanceDate, draft: false, status: "offen" } : null),
+    beforeSend: draft ? async ({ subject, text }) => {
+      const before = inv.number;
+      await releaseInvoice(inv);
+      // Falls sich die Nummer zwischenzeitlich geändert hat (z. B. Kollege hat parallel freigegeben): Texte anpassen
+      const fix = (s) => s.split(r.number).join(inv.number);
+      return { sheetHtml: invoiceSheetHtml(inv), docNumber: inv.number, filename: `${docLabel}_${inv.number}.pdf`,
+               subject: inv.number !== r.number ? fix(subject) : subject, text: inv.number !== r.number ? fix(text) : text, before };
+    } : null,
+    afterSend: async (res, to) => {
+      if (res.sent && res.mode === "live") {
+        inv.mailedAt = new Date().toISOString(); inv.mailedTo = to.join(", ");
+        await saveData(true);
+      }
+    },
+  });
+}
+function openOrderMail(order) {
+  const c = customerById(order.customerId);
+  const t = orderMailTexts(order, c);
+  openMailDialog({
+    title: "Auftragsbestätigung per E-Mail", kind: "auftrag", ref: order.id, docNumber: order.number, customer: c,
+    subject: t.subject, text: t.text, filename: `Auftragsbestaetigung_${order.number}.pdf`,
+    buildSheet: () => renderOrderConfirmationSheet(order, c),
+    afterSend: async (res, to) => {
+      if (res.sent && res.mode === "live") { order.confirmationSentAt = new Date().toISOString(); order.confirmationSentTo = to.join(", "); await saveData(true); }
+    },
+  });
+}
+function openQuoteMail(quote) {
+  const c = customerById(quote.customerId);
+  const t = quoteMailTexts(quote, c);
+  openMailDialog({
+    title: "Angebot per E-Mail senden", kind: "angebot", ref: quote.id, docNumber: quote.number, customer: c,
+    subject: t.subject, text: t.text, filename: `Angebot_${quote.number}.pdf`,
+    buildSheet: () => renderQuoteSheet(quote, c).replace('id="invoiceSheet"', ""),
+    afterSend: async (res, to) => {
+      if (res.sent && res.mode === "live") {
+        if (!Array.isArray(quote.sendLog)) quote.sendLog = [];
+        quote.sendLog.push({ id: uid("sl"), date: todayISO(), toName: "", toEmail: to.join(", "), toPhone: "", channel: "email",
+                             note: "per E-Mail aus dem CRM gesendet", followUp: "", followUpDone: false, by: CURRENT_USER ? CURRENT_USER.name : "" });
+        await saveData(true);
+      }
+    },
+  });
+}
+
+/* ---------- Verlauf je Dokument ---------- */
+function mailLogSlot(ref) { return `<div class="card no-print mail-log-slot" data-mail-log-ref="${esc(ref)}" style="display:none"></div>`; }
+const MAIL_STATUS_LABEL = { gesendet: "gesendet", nicht_gesendet: "nicht gesendet (Versand aus)", fehler: "Fehler", pending: "läuft…" };
+function mailLogTable(list, withDoc) {
+  return `<table class="mail-log-table"><thead><tr><th>Zeit</th>${withDoc ? "<th>Dokument</th>" : ""}<th>An</th><th>Betreff</th><th>Von</th><th>Ergebnis</th></tr></thead><tbody>
+    ${list.map(m => `<tr>
+      <td data-label="Zeit">${esc(new Date(m.at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }))}</td>
+      ${withDoc ? `<td data-label="Dokument">${esc(m.doc_number || m.kind || "")}</td>` : ""}
+      <td data-label="An">${esc(m.mode === "test" ? (m.sent_to || "") + " (Test, statt " + m.to_addr + ")" : m.to_addr)}</td>
+      <td data-label="Betreff">${esc(m.subject)}</td>
+      <td data-label="Von">${esc(m.user_name)}</td>
+      <td data-label="Ergebnis"><span class="mail-st mail-st-${esc(m.status)}">${esc(MAIL_STATUS_LABEL[m.status] || m.status)}</span>${m.mode === "test" ? ' <span class="chip">Test</span>' : ""}${m.error && m.status === "fehler" ? `<div class="fb-desc">${esc(m.error)}</div>` : ""}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+async function fillMailLogSlots() {
+  const slots = document.querySelectorAll("[data-mail-log-ref]");
+  for (const slot of slots) {
+    if (slot.dataset.filled) continue;
+    slot.dataset.filled = "1";
+    const ref = slot.dataset.mailLogRef;
+    let list = MAIL_LOG_CACHE[ref];
+    if (!list) {
+      try { list = await rpc("crm_mail_list", { p_token: SESSION_TOKEN, p_ref: ref, p_limit: 20 }); } catch (e) { list = []; }
+      MAIL_LOG_CACHE[ref] = list;
+    }
+    if (!document.body.contains(slot)) continue;
+    if (!list.length) { slot.style.display = "none"; continue; }
+    slot.style.display = "";
+    slot.innerHTML = `<h3 style="margin:0 0 8px;">E-Mail-Verlauf</h3>${mailLogTable(list, false)}`;
+  }
+}
+
+/* ---------- Einstellungen: E-Mail-Versand ---------- */
+function renderMailSettingsCard() {
+  return `<div class="card" id="mailSettingsCard"><h2>E-Mail-Versand</h2><p class="fb-desc">Wird geladen…</p></div>`;
+}
+async function fillMailSettingsCard() {
+  let card = document.getElementById("mailSettingsCard");
+  if (!card || card.dataset.filled) return;
+  card.dataset.filled = "1";
+  const info = await loadMailInfo(true);
+  card = document.getElementById("mailSettingsCard") || card;
+  card.dataset.filled = "1";
+  if (!info) { card.innerHTML = `<h2>E-Mail-Versand</h2><p style="font-size:13px;color:var(--rust);">${esc(MAIL_INFO_ERR)}</p>`; return; }
+  let recent = [];
+  try { recent = await rpc("crm_mail_list", { p_token: SESSION_TOKEN, p_ref: null, p_limit: 15 }); } catch (e) {}
+  card = document.getElementById("mailSettingsCard") || card;
+  card.dataset.filled = "1";
+  const admin = isAdmin();
+  card.innerHTML = `
+    <h2>E-Mail-Versand</h2>
+    <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">Mails gehen von <b>info@freakywood.de</b> raus – nur wenn ihr im Dokument auf „per E-Mail senden“ klickt und die Vorschau bestätigt. Antworten der Kunden kommen an die Adresse des Absenders.</p>
+    ${mailModeBanner(info.mode)}
+    ${admin ? `<div class="mail-set-row"><label>Versand-Modus</label>
+      <select id="msMode" class="mail-input" style="max-width:320px;">
+        <option value="aus" ${info.mode === "aus" ? "selected" : ""}>Aus – nichts wird verschickt</option>
+        <option value="test" ${info.mode === "test" ? "selected" : ""}>Test – nur an die eigene Adresse</option>
+        <option value="live" ${info.mode === "live" ? "selected" : ""}>Aktiv – an Kunden (Kopie an info@)</option>
+      </select></div>` : ""}
+    <div class="mail-set-row"><label>Antwortadressen</label><div>
+      ${(admin ? info.users : [{ name: info.user, email: info.reply_to }]).map(u => `
+        <div class="mail-user-row"><span style="min-width:70px;display:inline-block;font-weight:600;">${esc(u.name)}</span>
+          <input type="text" class="mail-input ms-email" data-user="${esc(u.name)}" value="${esc(u.email || "")}" placeholder="name@freakywood.de" style="max-width:280px;">
+          <button class="btn btn-sm ms-email-save" data-user="${esc(u.name)}">Speichern</button></div>`).join("")}
+    </div></div>
+    <div class="mail-set-row"><label>Verbindung</label><div><button class="btn btn-sm" id="msVerify">Verbindung zu IONOS prüfen</button> <span id="msVerifyRes" class="fb-desc">verschickt keine Mail</span></div></div>
+    ${invoiceDraftsEnabled() ? `<p class="fb-desc" style="margin:10px 0 0;">Neue Rechnungen werden als <b>Entwurf</b> angelegt und bekommen ihre Nummer erst beim Freigeben.</p>` : ""}
+    <h3 style="margin:16px 0 8px;">Letzte Mails</h3>
+    ${recent.length ? mailLogTable(recent, true) : `<p class="fb-desc">Noch keine Mails.</p>`}`;
+  const modeSel = document.getElementById("msMode");
+  if (modeSel) modeSel.onchange = async () => {
+    const v = modeSel.value;
+    if (v === "live" && !confirm("Versand AKTIV schalten?\n\nAb dann gehen Mails nach Bestätigung in der Vorschau wirklich an die Kunden.")) { modeSel.value = info.mode; return; }
+    try { await rpc("crm_mail_set_mode", { p_token: SESSION_TOKEN, p_mode: v }); showToast("E-Mail-Versand: " + MAIL_MODES[v].label); }
+    catch (e) { showToast("Fehler: " + (e.message || e)); }
+    delete card.dataset.filled; fillMailSettingsCard();
+  };
+  card.querySelectorAll(".ms-email-save").forEach(b => b.onclick = async () => {
+    const inp = card.querySelector(`.ms-email[data-user="${CSS.escape(b.dataset.user)}"]`);
+    if (inp.value.trim() && !validEmail(inp.value)) { showToast("Ungültige E-Mail-Adresse"); return; }
+    try { await rpc("crm_set_user_email", { p_token: SESSION_TOKEN, p_name: b.dataset.user, p_email: inp.value.trim() }); showToast("Gespeichert"); MAIL_INFO = null; }
+    catch (e) { showToast("Fehler: " + (e.message || e)); }
+  });
+  document.getElementById("msVerify").onclick = async () => {
+    const out = document.getElementById("msVerifyRes"); out.textContent = "Prüfe…"; out.style.color = "";
+    try {
+      const resp = await fetch(MAIL_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "verify" }) });
+      const r = await resp.json().catch(() => ({ ok: false, error: "Funktion „send-mail“ nicht erreichbar (HTTP " + resp.status + ")" }));
+      if (r.ok) { out.textContent = `✓ Verbindung und Anmeldung bei ${r.server} als ${r.user} funktionieren.`; out.style.color = "var(--sage)"; }
+      else { out.textContent = "✗ " + r.error; out.style.color = "var(--rust)"; }
+    } catch (e) { out.textContent = "✗ " + (e.message || e); out.style.color = "var(--rust)"; }
+  };
+}
+
+/* ---------- Klicks + Nachbearbeitung nach jedem render() ---------- */
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-mail-send-invoice],[data-release-invoice],[data-mail-send-order],[data-mail-send-quote]");
+  if (!el) return;
+  e.preventDefault();
+  if (el.dataset.mailSendInvoice) { const inv = invoiceById(el.dataset.mailSendInvoice); if (inv) openInvoiceMail(inv); }
+  else if (el.dataset.releaseInvoice) { const inv = invoiceById(el.dataset.releaseInvoice); if (inv) openReleaseOnly(inv); }
+  else if (el.dataset.mailSendOrder) { const o = orderById(el.dataset.mailSendOrder); if (o) openOrderMail(o); }
+  else if (el.dataset.mailSendQuote) { const q = quoteById(el.dataset.mailSendQuote); if (q) openQuoteMail(q); }
+});
+// Nach jedem Neuaufbau der Seite (egal ob über render() oder Teil-Aktualisierung) Karten nachladen
+let __mailFillTimer = null;
+new MutationObserver(() => {
+  if (!SESSION_TOKEN) return;
+  if (!document.querySelector("#mailSettingsCard:not([data-filled]), [data-mail-log-ref]:not([data-filled])")) return;
+  clearTimeout(__mailFillTimer);
+  __mailFillTimer = setTimeout(() => { fillMailLogSlots(); fillMailSettingsCard(); }, 50);
+}).observe(document.body, { childList: true, subtree: true });
 
 </script>
 </body>
