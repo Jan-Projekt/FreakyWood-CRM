@@ -3434,7 +3434,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.3"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.4"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -10535,7 +10535,7 @@ function renderMonthTable(year) {
 async function loadInbox(force) {
   if (INBOX.loading || (INBOX.loaded && !force)) return;
   INBOX.loading = true;
-  try { const r = await rpc("crm_inbox_list", { p_token: SESSION_TOKEN, p_status: "neu" }); INBOX.items = r.items || []; INBOX.last = r.last; INBOX.err = ""; }
+  try { const r = await rpc("crm_inbox_list", { p_token: SESSION_TOKEN, p_status: "neu" }); INBOX.items = r.items || []; INBOX.last = r.last; INBOX.notify = r.notify !== false; INBOX.err = ""; }
   catch (e) { INBOX.err = isSetupMissingError(e) ? "Schritt 6 (6_eingangsrechnungen.sql) ist in Supabase noch nicht ausgeführt." : (e.message || String(e)); }
   INBOX.loaded = true; INBOX.loading = false;
   if (VIEW.tab === "fibu" || VIEW.tab === "dashboard") render();
@@ -10569,12 +10569,14 @@ function parsedSourceBadge(p) {
 }
 function renderInboxCard() {
   if (!INBOX.loaded && !INBOX.loading) setTimeout(() => loadInbox(), 0);
-  const last = INBOX.last && INBOX.last.at ? `zuletzt abgerufen ${new Date(INBOX.last.at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} von ${esc(INBOX.last.by || "")}` : "noch nie abgerufen";
+  const lastBy = INBOX.last && INBOX.last.result && INBOX.last.result.auto ? "automatisch" : `von ${esc((INBOX.last && INBOX.last.by) || "")}`;
+  const last = INBOX.last && INBOX.last.at ? `zuletzt abgerufen ${new Date(INBOX.last.at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} ${lastBy}` : "noch nie abgerufen";
   const items = INBOX.items;
   return `<div class="card inbox-card">
     <div class="inbox-head">
       <div><h2 style="margin:0;">Postfach rechnung@freakywood.de ${items.length ? `<span class="seg-badge">${items.length} neu</span>` : ""}</h2>
-        <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · ${last}</div></div>
+        <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · wird <b>stündlich automatisch</b> abgerufen · ${last}</div>
+        ${isAdmin() && INBOX.loaded && !INBOX.err ? `<label class="mail-save-addr" style="margin-top:4px;"><input type="checkbox" id="inboxNotify" ${INBOX.notify !== false ? "checked" : ""}> Bei neuen Rechnungen Hinweis-Mail an info@freakywood.de</label>` : ""}</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="inboxFetchStatus" class="fb-desc"></span><button class="btn btn-sm" id="btnVerifyMailbox" title="Prüft nur die Anmeldung, holt nichts ab">Verbindung prüfen</button><button class="btn" id="btnFetchMailbox">Postfach abrufen</button></div>
     </div>
     ${INBOX.err ? `<p style="color:var(--rust);font-size:13px;">${esc(INBOX.err)}</p>` : ""}
@@ -10958,6 +10960,12 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "incSearch") { VIEW.incQ = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("incSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
   if (e.target.id === "supSearch") { VIEW.supQ = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById("supSearch"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+});
+
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "inboxNotify") return;
+  try { await rpc("crm_import_set_notify", { p_token: SESSION_TOKEN, p_on: e.target.checked }); INBOX.notify = e.target.checked; showToast(e.target.checked ? "Hinweis-Mail an info@ ist an" : "Hinweis-Mail an info@ ist aus"); }
+  catch (err) { e.target.checked = !e.target.checked; showToast(isSetupMissingError(err) ? "Bitte zuerst Schritt 8 (8_auto_import.sql) ausführen." : "Fehler: " + (err.message || err)); }
 });
 
 </script>
