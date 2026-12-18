@@ -3433,7 +3433,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.14.5"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.2"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -9812,13 +9812,24 @@ async function loadMailInfo(force) {
 const MAIL_MODES = {
   aus:  { label: "Aus", text: "Versand ist ausgeschaltet – es wird nichts verschickt, nur protokolliert.", cls: "mail-mode-aus" },
   test: { label: "Testmodus", text: "Testmodus – die Mail geht NUR an deine eigene Adresse, nicht an den Kunden.", cls: "mail-mode-test" },
-  live: { label: "Aktiv", text: "Versand aktiv – die Mail geht an den Kunden. Kopie an info@freakywood.de.", cls: "mail-mode-live" },
+  live: { label: "Aktiv", text: "Versand aktiv – die Mail geht an den Kunden.", cls: "mail-mode-live" },
 };
 function mailModeBanner(mode) {
   const m = MAIL_MODES[mode] || MAIL_MODES.aus;
   return `<div class="mail-mode ${m.cls}"><b>${esc(m.label)}:</b> ${esc(m.text)}</div>`;
 }
 function validEmail(s) { return /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(s || "").trim()); }
+
+let MAIL_SENDER = null;
+async function mailSender(force) {
+  if (MAIL_SENDER && !force) return MAIL_SENDER;
+  try {
+    const resp = await fetch(MAIL_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "sender" }) });
+    const r = await resp.json();
+    MAIL_SENDER = r && r.ok ? r : null;
+  } catch (e) { MAIL_SENDER = null; }
+  return MAIL_SENDER;
+}
 
 /* ---------- PDF aus dem Briefpapier-Blatt erzeugen ---------- */
 async function loadPdfLibs() {
@@ -9904,7 +9915,7 @@ function renderOrderConfirmationSheet(order, c) {
       </div>
       <div class="invoice-header-spacer"></div>
       <div class="dun-letter-text quote-text">
-        <p>${letterGreeting(c)}</p>
+        <p>${esc(plainGreeting(c))}</p>
         <p>vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihnen den Auftrag Nr. ${esc(order.number)} vom ${fmtDate(order.date)}. Ihr Auftrag ist bei uns angelegt und wird jetzt bearbeitet.</p>
       </div>
       <table class="invoice-items" style="margin-top:14px;">
@@ -9931,13 +9942,24 @@ function renderOrderConfirmationSheet(order, c) {
 }
 
 /* ---------- Mail-Texte ---------- */
-function plainGreeting(c) { return letterGreeting(c).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
+function primaryContactName(c) {
+  const list = (c && Array.isArray(c.contacts) ? c.contacts : []).filter(x => x && x.name && x.name.trim());
+  const ct = list.find(x => x.email) || list[0];
+  return ct ? ct.name.trim() : null;
+}
+// Anrede: bei Firmen mit Ansprechpartner „Guten Tag <Ansprechpartner>,“
+function plainGreeting(c) {
+  const base = letterGreetingPlain(c);
+  if (/Sehr geehrte Damen und Herren/.test(base)) { const n = primaryContactName(c); if (n) return `Guten Tag ${n},`; }
+  return base;
+}
+function letterGreetingPlain(c) { return letterGreeting(c).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"); }
 function mailRecipientOptions(c) {
   const list = [];
   if (c && c.email) list.push({ name: c.company ? "" : c.name, label: c.company ? `${c.company} (Haupt-Adresse)` : `${c.name} (Hauptkontakt)`, email: c.email.trim() });
   ((c && c.contacts) || []).forEach(ct => {
     if (ct.email && !list.some(o => o.email.toLowerCase() === ct.email.trim().toLowerCase()))
-      list.push({ name: ct.name || "", label: `${ct.name || ct.email}${ct.role ? " – " + ct.role : ""}`, email: ct.email.trim() });
+      list.push({ contact: true, name: ct.name || "", label: `${ct.name || ct.email}${ct.role ? " – " + ct.role : ""}`, email: ct.email.trim() });
   });
   return list;
 }
@@ -9980,13 +10002,13 @@ function quoteMailTexts(quote, c) {
 */
 async function openMailDialog(opts) {
   if (!SESSION_TOKEN) { showToast("Bitte zuerst anmelden"); return; }
-  const info = await loadMailInfo(true);
+  const [info, sender] = await Promise.all([loadMailInfo(true), mailSender()]);
   if (!info) { openModal(`<h2>E-Mail-Versand</h2><p style="font-size:13.5px;">${esc(MAIL_INFO_ERR || "Der E-Mail-Versand ist noch nicht eingerichtet.")}</p><div class="modal-actions"><button class="btn" id="mdClose">Schließen</button></div>`); document.getElementById("mdClose").onclick = closeModal; return; }
   const c = opts.customer;
   const options = mailRecipientOptions(c);
   const remembered = (c && c.mailPrefs && c.mailPrefs[opts.kind]) || (c && c.mailPrefs && c.mailPrefs._last) || [];
   let preChecked = options.filter(o => remembered.some(r => r.toLowerCase() === o.email.toLowerCase())).map(o => o.email);
-  if (!preChecked.length && options[0]) preChecked = [options[0].email];
+  if (!preChecked.length) { const pc = options.find(o => o.contact) || options[0]; if (pc) preChecked = [pc.email]; }
   const first = preChecked[0] || "";
   const mode = info.mode || "aus";
   const sendLabel = opts.sendLabel ? opts.sendLabel(mode) : (mode === "live" ? "Jetzt senden" : mode === "test" ? "Testmail an mich senden" : "Senden (Versand ist aus)");
@@ -9994,8 +10016,10 @@ async function openMailDialog(opts) {
     <h2>${esc(opts.title)}</h2>
     ${mailModeBanner(mode)}
     <div class="mail-dlg">
-      <div class="mail-row"><label>Von</label><div class="mail-ro">FreakyWood &lt;${esc(info.from || "info@freakywood.de")}&gt;</div></div>
-      <div class="mail-row"><label>Antworten an</label><div class="mail-ro">${info.reply_to ? esc(info.reply_to) : `<span style="color:var(--rust);">keine Adresse hinterlegt – Einstellungen → E-Mail-Versand</span>`}</div></div>
+      <div class="mail-row"><label>Von</label><div class="mail-ro">${sender && sender.own
+          ? `<b>${esc(info.user)} | FreakyWood</b> &lt;${esc(sender.from)}&gt; <span class="fb-desc">– dein eigenes Postfach, landet auch in deinem Ordner „Gesendet“</span>`
+          : `FreakyWood &lt;info@freakywood.de&gt;${sender && sender.secret ? ` <span class="mail-warn" style="display:block;">Für ${esc(info.reply_to || "")} ist noch kein Postfach-Passwort hinterlegt (Supabase-Secret ${esc(sender.secret)}) – daher über info@.</span>` : ""}`}</div></div>
+      <div class="mail-row" style="${sender && sender.own ? "display:none;" : ""}"><label>Antworten an</label><div class="mail-ro">${info.reply_to ? esc(info.reply_to) : `<span style="color:var(--rust);">keine Adresse hinterlegt – Einstellungen → E-Mail-Versand</span>`}</div></div>
       <div class="mail-row"><label>An</label>
         <div>
           ${options.length ? `<div class="mail-contacts">${options.map((o, i) => `
@@ -10006,6 +10030,7 @@ async function openMailDialog(opts) {
           <div id="mdToWarn" class="mail-warn" style="${first ? "display:none" : ""}">Beim Kunden ist keine E-Mail-Adresse hinterlegt. Bitte hier eintragen (oder im Kunden speichern).</div>
         </div>
       </div>
+      <div class="mail-row"><label>Kopie</label><label class="mail-save-addr" style="margin-top:6px;"><input type="checkbox" id="mdCcInfo" ${(() => { try { return localStorage.getItem("fw_cc_info") === "1"; } catch (e) { return false; } })() ? "checked" : ""}> Kopie (CC) an info@freakywood.de</label></div>
       <div class="mail-row"><label>Betreff</label><input type="text" id="mdSubject" class="mail-input" value="${esc(opts.subject)}"></div>
       <div class="mail-row"><label>Text</label><textarea id="mdText" class="mail-input" rows="11">${esc(opts.text)}</textarea></div>
       <div class="mail-row"><label>Anhang</label>
@@ -10066,7 +10091,8 @@ async function openMailDialog(opts) {
     const to = allTo();
     let subject = $("mdSubject").value.trim(), text = $("mdText").value;
     if (!subject) { status("Bitte einen Betreff eingeben.", "err"); return; }
-    if (mode === "live" && !confirm(`Jetzt wirklich senden?\n\nAn: ${to.join(", ")}\nBetreff: ${subject}\nAnhang: ${opts.filename}`)) return;
+    try { localStorage.setItem("fw_cc_info", $("mdCcInfo") && $("mdCcInfo").checked ? "1" : "0"); } catch (e) {}
+    if (mode === "live" && !confirm(`Jetzt wirklich senden?\n\nVon: ${sender && sender.own ? sender.from : "info@freakywood.de"}\nAn: ${to.join(", ")}${$("mdCcInfo") && $("mdCcInfo").checked ? "\nKopie: info@freakywood.de" : ""}\nBetreff: ${subject}\nAnhang: ${opts.filename}`)) return;
     const saveAddr = $("mdSaveAddr") && $("mdSaveAddr").checked && $("mdSaveWrap").style.display !== "none" ? extraList()[0] : null;
     const btn = $("mdSend"); btn.disabled = true; $("mdCancel").disabled = true;
     try {
@@ -10085,6 +10111,7 @@ async function openMailDialog(opts) {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
         body: JSON.stringify({ token: SESSION_TOKEN, kind: opts.kind, ref: opts.ref, docNumber, to, subject, text,
+                               ccInfo: !!($("mdCcInfo") && $("mdCcInfo").checked),
                                attachment: { filename, base64, mime: "application/pdf" } }),
       });
       let res = null;
@@ -10101,7 +10128,7 @@ async function openMailDialog(opts) {
       }
       if (opts.afterSend) await opts.afterSend(res, to);
       if (c) await saveData(true);
-      const msg = res.sent ? (res.mode === "test" ? `Testmail an ${res.to.join(", ")} gesendet.` : `E-Mail an ${to.join(", ")} gesendet.`)
+      const msg = res.sent ? (res.mode === "test" ? `Testmail an ${res.to.join(", ")} gesendet (von ${res.from}).` : `E-Mail an ${to.join(", ")} gesendet (von ${res.from}).`)
                            : "Versand ist ausgeschaltet – nichts verschickt, nur protokolliert.";
       closeModal();
       showToast(msg);
@@ -10276,24 +10303,32 @@ async function fillMailSettingsCard() {
   const admin = isAdmin();
   card.innerHTML = `
     <h2>E-Mail-Versand</h2>
-    <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">Mails gehen von <b>info@freakywood.de</b> raus – nur wenn ihr im Dokument auf „per E-Mail senden“ klickt und die Vorschau bestätigt. Antworten der Kunden kommen an die Adresse des Absenders.</p>
+    <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">Mails gehen vom Postfach des angemeldeten Benutzers raus (z. B. j.weddemar@freakywood.de) – nur wenn ihr im Dokument auf „per E-Mail senden“ klickt und die Vorschau bestätigt. Kopie an info@ nur, wenn ihr sie in der Vorschau anhakt.</p>
     ${mailModeBanner(info.mode)}
     ${admin ? `<div class="mail-set-row"><label>Versand-Modus</label>
       <select id="msMode" class="mail-input" style="max-width:320px;">
         <option value="aus" ${info.mode === "aus" ? "selected" : ""}>Aus – nichts wird verschickt</option>
         <option value="test" ${info.mode === "test" ? "selected" : ""}>Test – nur an die eigene Adresse</option>
-        <option value="live" ${info.mode === "live" ? "selected" : ""}>Aktiv – an Kunden (Kopie an info@)</option>
+        <option value="live" ${info.mode === "live" ? "selected" : ""}>Aktiv – an Kunden</option>
       </select></div>` : ""}
     <div class="mail-set-row"><label>Antwortadressen</label><div>
-      ${(admin ? info.users : [{ name: info.user, email: info.reply_to }]).map(u => `
+      ${!admin ? `<div><b>${esc(info.user)}</b>: ${esc(info.reply_to || "– keine –")} <span class="fb-desc">(ändern kann nur ein Admin)</span></div>` : ""}
+      ${(admin ? info.users : []).map(u => `
         <div class="mail-user-row"><span style="min-width:70px;display:inline-block;font-weight:600;">${esc(u.name)}</span>
           <input type="text" class="mail-input ms-email" data-user="${esc(u.name)}" value="${esc(u.email || "")}" placeholder="name@freakywood.de" style="max-width:280px;">
           <button class="btn btn-sm ms-email-save" data-user="${esc(u.name)}">Speichern</button></div>`).join("")}
     </div></div>
+    <div class="mail-set-row"><label>Absender</label><div id="msSender" class="fb-desc">wird geprüft…</div></div>
     <div class="mail-set-row"><label>Verbindung</label><div><button class="btn btn-sm" id="msVerify">Verbindung zu IONOS prüfen</button> <span id="msVerifyRes" class="fb-desc">verschickt keine Mail</span></div></div>
     ${invoiceDraftsEnabled() ? `<p class="fb-desc" style="margin:10px 0 0;">Neue Rechnungen werden als <b>Entwurf</b> angelegt und bekommen ihre Nummer erst beim Freigeben.</p>` : ""}
     <h3 style="margin:16px 0 8px;">Letzte Mails</h3>
     ${recent.length ? mailLogTable(recent, true) : `<p class="fb-desc">Noch keine Mails.</p>`}`;
+  mailSender(true).then(sd => {
+    const el = document.getElementById("msSender"); if (!el) return;
+    el.innerHTML = !sd ? "Mail-Funktion nicht erreichbar."
+      : sd.own ? `✓ Deine Mails gehen von <b>${esc(sd.from)}</b> raus (eigenes Postfach).`
+      : `Deine Mails gehen noch von <b>info@freakywood.de</b> raus. Für den Versand von <b>${esc(sd.userEmail || "deiner Adresse")}</b> in Supabase → Edge Functions → Secrets das Postfach-Passwort als <code>${esc(sd.secret || "SMTP_PASS_…")}</code> speichern.`;
+  });
   const modeSel = document.getElementById("msMode");
   if (modeSel) modeSel.onchange = async () => {
     const v = modeSel.value;
@@ -10313,7 +10348,7 @@ async function fillMailSettingsCard() {
     try {
       const resp = await fetch(MAIL_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "verify" }) });
       const r = await resp.json().catch(() => ({ ok: false, error: "Funktion „send-mail“ nicht erreichbar (HTTP " + resp.status + ")" }));
-      if (r.ok) { out.textContent = `✓ Verbindung und Anmeldung bei ${r.server} als ${r.user} funktionieren.`; out.style.color = "var(--sage)"; }
+      if (r.ok) { out.textContent = `✓ Verbindung und Anmeldung bei ${r.server} als ${r.user} funktionieren${r.own ? " (dein eigenes Postfach)" : ""}.`; out.style.color = "var(--sage)"; }
       else { out.textContent = "✗ " + r.error; out.style.color = "var(--rust)"; }
     } catch (e) { out.textContent = "✗ " + (e.message || e); out.style.color = "var(--rust)"; }
   };
