@@ -3444,7 +3444,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.8"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.9"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -10623,14 +10623,14 @@ function renderInboxCard() {
       <div><h2 style="margin:0;">Postfach rechnung@freakywood.de ${items.length ? `<span class="seg-badge">${items.length} neu</span>` : ""}</h2>
         <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · wird <b>stündlich automatisch</b> abgerufen · ${last}</div>
         ${isAdmin() && INBOX.loaded && !INBOX.err ? `<label class="mail-save-addr" style="margin-top:4px;"><input type="checkbox" id="inboxNotify" ${INBOX.notify !== false ? "checked" : ""}> Bei neuen Rechnungen Hinweis-Mail an info@freakywood.de</label>` : ""}</div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="inboxFetchStatus" class="fb-desc"></span><button class="btn btn-sm" id="btnVerifyMailbox" title="Prüft nur die Anmeldung, holt nichts ab">Verbindung prüfen</button><button class="btn" id="btnFetchMailbox">Postfach abrufen</button></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="inboxFetchStatus" class="fb-desc"></span>${isAdmin() ? `<button class="btn btn-sm" id="btnTestImport" title="Holt die letzten 2 Mails aus dem Postfach – egal welches Datum, ohne Hinweis-Mail, Mails bleiben im Postfach">Test-Import (2 Mails)</button>` : ""}${isAdmin() && items.some(i => i.parsed && i.parsed.test) ? `<button class="btn btn-sm btn-danger" id="btnDeleteTest">Test-Einträge löschen</button>` : ""}<button class="btn btn-sm" id="btnVerifyMailbox" title="Prüft nur die Anmeldung, holt nichts ab">Verbindung prüfen</button><button class="btn" id="btnFetchMailbox">Postfach abrufen</button></div>
     </div>
     ${INBOX.err ? `<p style="color:var(--rust);font-size:13px;">${esc(INBOX.err)}</p>` : ""}
     ${items.length ? `<table class="inbox-table"><thead><tr><th>Eingang</th><th>Von</th><th>Datei</th><th>Erkannt</th><th class="num">Betrag</th><th></th></tr></thead><tbody>
       ${items.map(it => { const p = it.parsed || {}; const s = matchSupplier(p, it.mail_from); return `<tr>
         <td data-label="Eingang">${it.received_at ? fmtDate(it.received_at.slice(0, 10)) : "—"}</td>
         <td data-label="Von">${esc(it.mail_from || "")}${it.trusted ? "" : `<div class="src-badge warn">fremder Absender – bitte prüfen</div>`}</td>
-        <td data-label="Datei">${it.filename ? esc(it.filename) : `<i>${esc(it.subject || "ohne Betreff")}</i>`}</td>
+        <td data-label="Datei">${p.test ? `<span class="src-badge warn">TEST</span> ` : ""}${it.filename ? esc(it.filename) : `<i>${esc(it.subject || "ohne Betreff")}</i>`}</td>
         <td data-label="Erkannt">${s ? `<b>${esc(s.name)}</b>` : esc(p.supplierName || "—")}${p.invoiceNo ? ` · Nr. ${esc(p.invoiceNo)}` : ""}<div>${parsedSourceBadge(p)}</div></td>
         <td class="num" data-label="Betrag">${p.gross != null ? fmtCurrency(p.gross) : "—"}</td>
         <td class="inbox-actions"><button class="btn btn-sm btn-primary" data-inbox-take="${it.id}">Prüfen &amp; übernehmen</button> <button class="btn btn-sm" data-inbox-drop="${it.id}" title="Keine Rechnung – verwerfen">Verwerfen</button></td>
@@ -10950,7 +10950,7 @@ function openSupplierModal(id) {
 
 /* ---------- Klicks ---------- */
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-incoming-new],[data-incoming-edit],[data-incoming-pay],[data-inbox-take],[data-inbox-drop],[data-supplier-new],[data-supplier-edit],[data-inc-filter],#btnFetchMailbox,#btnVerifyMailbox,#accSave,#accEdit,#accCheck");
+  const el = e.target.closest("[data-incoming-new],[data-incoming-edit],[data-incoming-pay],[data-inbox-take],[data-inbox-drop],[data-supplier-new],[data-supplier-edit],[data-inc-filter],#btnFetchMailbox,#btnVerifyMailbox,#btnTestImport,#btnDeleteTest,#accSave,#accEdit,#accCheck");
   if (!el) return;
   if (el.dataset.incomingPay) { e.stopPropagation(); e.preventDefault(); const r = incomingById(el.dataset.incomingPay); if (r) openIncomingPay(r); return; }
   e.preventDefault();
@@ -10966,6 +10966,25 @@ document.addEventListener("click", async (e) => {
   else if (el.dataset.supplierEdit) openSupplierModal(el.dataset.supplierEdit);
   else if (el.dataset.incFilter) { VIEW.incFilter = el.dataset.incFilter; render(); }
   else if (el.id === "btnFetchMailbox") fetchMailbox(el);
+  else if (el.id === "btnTestImport") {
+    if (!confirm("Test-Import: Die letzten 2 Mails aus rechnung@ werden in den Eingang geholt (egal welches Datum).\n\n• Es wird nichts gebucht\n• Es geht keine Hinweis-Mail raus\n• Die Mails bleiben im Postfach liegen\n• Die Test-Einträge kannst du danach mit „Test-Einträge löschen“ wieder entfernen\n\nStarten?")) return;
+    const out = document.getElementById("inboxFetchStatus"); out.textContent = "Test-Import läuft…"; el.disabled = true;
+    try {
+      const resp = await fetch(IMPORT_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "test" }) });
+      const r = await resp.json().catch(() => ({ ok: false, error: "Funktion nicht erreichbar (HTTP " + resp.status + ")" }));
+      if (r.busy) out.textContent = "Ein Abruf läuft gerade – gleich nochmal versuchen.";
+      else if (!r.ok && r.error) out.textContent = "✗ " + r.error;
+      else out.textContent = `✓ Test-Import: ${r.added || 0} Dokument(e) geholt${r.duplicates ? `, ${r.duplicates} schon vorhanden` : ""}.`;
+    } catch (err) { out.textContent = "✗ " + (err.message || err); }
+    el.disabled = false;
+    await loadInbox(true);
+  }
+  else if (el.id === "btnDeleteTest") {
+    if (!confirm("Alle Test-Einträge aus dem Eingang löschen? (Bereits übernommene bleiben – die löschst du ggf. bei den Eingangsrechnungen.)")) return;
+    try { const r = await rpc("crm_inbox_delete_test", { p_token: SESSION_TOKEN }); showToast(`${r.deleted} Test-Einträge gelöscht`); }
+    catch (err) { showToast(isSetupMissingError(err) ? "Bitte zuerst 9_test_import_loeschen.sql ausführen." : "Fehler: " + (err.message || err)); }
+    await loadInbox(true);
+  }
   else if (el.id === "btnVerifyMailbox") {
     const out = document.getElementById("inboxFetchStatus"); out.textContent = "Prüfe…";
     try {
