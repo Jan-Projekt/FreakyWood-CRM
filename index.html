@@ -1103,6 +1103,7 @@ textarea.mail-input{resize:vertical;line-height:1.45;}
 }
 @media (max-width:700px){ .page-head .head-actions{flex-wrap:wrap;} }
 @media (max-width:700px){ .page-head .head-actions .btn[data-incoming-new]{flex-basis:100%;order:-1;} }
+.lock-version{display:inline-block;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:var(--ink-faint);background:rgba(0,0,0,.05);border:1px solid var(--line-soft);border-radius:99px;padding:2px 10px;margin:0 auto 10px;font-family:var(--font-mono,monospace);}
 </style>
 </head>
 <body>
@@ -3433,7 +3434,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.2"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.3"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -3732,6 +3733,7 @@ function renderLockScreen() {
   return `
   <div class="lock-screen">
     <div class="lock-card">
+      <div class="lock-version" title="Installierte App-Version">Version ${esc(APP_VERSION)}</div>
       <img src="${LOGO_BANNER}" alt="FreakyWood" class="lock-logo">
       <h1>Bitte Benutzer auswählen</h1>
       <p>Name wählen und PIN eingeben.</p>
@@ -7327,6 +7329,7 @@ function renderServerProblem() {
   return `
   <div class="lock-screen">
     <div class="lock-card">
+      <div class="lock-version" title="Installierte App-Version">Version ${esc(APP_VERSION)}</div>
       <img src="${LOGO_BANNER}" alt="FreakyWood" class="lock-logo">
       <h1>${missing ? "Datenbank-Update fehlt" : "Keine Verbindung"}</h1>
       <p>${missing
@@ -9474,6 +9477,7 @@ function renderPinChangeScreen(forced) {
   app.innerHTML = `
   <div class="lock-screen">
     <div class="lock-card" style="max-width:380px;">
+      <div class="lock-version" title="Installierte App-Version">Version ${esc(APP_VERSION)}</div>
       <img src="${LOGO_BANNER}" alt="FreakyWood" class="lock-logo">
       <h1>Neue PIN festlegen</h1>
       <p>${forced ? "Deine bisherige PIN ist zu kurz oder zu einfach. Bitte lege jetzt eine sichere PIN fest." : "Lege eine neue PIN fest."}<br><span style="font-size:12px;">${PIN_RULE_TEXT}</span></p>
