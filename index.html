@@ -3444,7 +3444,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.9"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.10"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -10591,7 +10591,7 @@ async function fetchMailbox(btn) {
   const out = document.getElementById("inboxFetchStatus");
   const say = (t) => { if (out) out.textContent = t; };
   if (btn) btn.disabled = true;
-  let total = 0, rounds = 0, last = null;
+  let total = 0, rounds = 0, last = null, skipped = 0;
   try {
     do {
       say(rounds ? `Hole weitere Mails… (${total} Dokumente bisher)` : "Postfach wird abgerufen…");
@@ -10599,9 +10599,9 @@ async function fetchMailbox(btn) {
       last = await resp.json().catch(() => ({ ok: false, error: "Funktion „import-invoices“ nicht erreichbar (HTTP " + resp.status + ")" }));
       if (last.busy) { say("Ein Abruf läuft gerade schon (z. B. bei Wayne) – gleich nochmal versuchen."); break; }
       if (!last.ok && last.error) throw new Error(last.error);
-      total += last.added || 0; rounds++;
+      total += last.added || 0; skipped += last.skipped || 0; rounds++;
     } while (last.remaining > 0 && rounds < 15);
-    say(total ? `✓ ${total} neue${total === 1 ? "s" : ""} Dokument${total === 1 ? "" : "e"} abgeholt.` : (todayISO() < "2027-01-01" ? "Import startet am 01.01.2027 – bis dahin wird nichts abgeholt." : "✓ Keine neuen Rechnungen im Postfach."));
+    say(total ? `✓ ${total} neue${total === 1 ? "s" : ""} Dokument${total === 1 ? "" : "e"} abgeholt${skipped ? `, ${skipped} Mail(s) ohne Anhang übersprungen` : ""}.` : skipped ? `✓ Keine neuen Rechnungen – ${skipped} Mail(s) ohne Anhang übersprungen.` : (todayISO() < "2027-01-01" ? "Import startet am 01.01.2027 – bis dahin wird nichts abgeholt." : "✓ Keine neuen Rechnungen im Postfach."));
   } catch (e) { say("✗ " + (e.message || e)); }
   if (btn) btn.disabled = false;
   await loadInbox(true);
@@ -10621,7 +10621,8 @@ function renderInboxCard() {
   return `<div class="card inbox-card">
     <div class="inbox-head">
       <div><h2 style="margin:0;">Postfach rechnung@freakywood.de ${items.length ? `<span class="seg-badge">${items.length} neu</span>` : ""}</h2>
-        <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · wird <b>stündlich automatisch</b> abgerufen · ${last}</div>
+        <div class="fb-desc">Rechnungen einfach an <b>rechnung@freakywood.de</b> weiterleiten · Import ab 01.01.2027 · wird <b>stündlich automatisch</b> abgerufen · ${last}${INBOX.last && INBOX.last.result && INBOX.last.result.skipped ? ` · ${INBOX.last.result.skipped} Mail(s) ohne Rechnungsanhang übersprungen` : ""}</div>
+        <div class="fb-desc">Nur Mails mit PDF, Bild oder E-Rechnung (XML) werden importiert. Mails ohne Anhang (z. B. PayPal-Hinweise) landen im Postfach im Ordner „CRM-ohne-Anhang“.</div>
         ${isAdmin() && INBOX.loaded && !INBOX.err ? `<label class="mail-save-addr" style="margin-top:4px;"><input type="checkbox" id="inboxNotify" ${INBOX.notify !== false ? "checked" : ""}> Bei neuen Rechnungen Hinweis-Mail an info@freakywood.de</label>` : ""}</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="inboxFetchStatus" class="fb-desc"></span>${isAdmin() ? `<button class="btn btn-sm" id="btnTestImport" title="Holt die letzten 2 Mails aus dem Postfach – egal welches Datum, ohne Hinweis-Mail, Mails bleiben im Postfach">Test-Import (2 Mails)</button>` : ""}${isAdmin() && items.some(i => i.parsed && i.parsed.test) ? `<button class="btn btn-sm btn-danger" id="btnDeleteTest">Test-Einträge löschen</button>` : ""}<button class="btn btn-sm" id="btnVerifyMailbox" title="Prüft nur die Anmeldung, holt nichts ab">Verbindung prüfen</button><button class="btn" id="btnFetchMailbox">Postfach abrufen</button></div>
     </div>
@@ -10967,14 +10968,14 @@ document.addEventListener("click", async (e) => {
   else if (el.dataset.incFilter) { VIEW.incFilter = el.dataset.incFilter; render(); }
   else if (el.id === "btnFetchMailbox") fetchMailbox(el);
   else if (el.id === "btnTestImport") {
-    if (!confirm("Test-Import: Die letzten 2 Mails aus rechnung@ werden in den Eingang geholt (egal welches Datum).\n\n• Es wird nichts gebucht\n• Es geht keine Hinweis-Mail raus\n• Die Mails bleiben im Postfach liegen\n• Die Test-Einträge kannst du danach mit „Test-Einträge löschen“ wieder entfernen\n\nStarten?")) return;
+    if (!confirm("Test-Import: Die letzten 2 Mails MIT Rechnungsanhang aus rechnung@ werden in den Eingang geholt (egal welches Datum).\n\n• Es wird nichts gebucht\n• Es geht keine Hinweis-Mail raus\n• Die Mails bleiben im Postfach liegen\n• Die Test-Einträge kannst du danach mit „Test-Einträge löschen“ wieder entfernen\n\nStarten?")) return;
     const out = document.getElementById("inboxFetchStatus"); out.textContent = "Test-Import läuft…"; el.disabled = true;
     try {
       const resp = await fetch(IMPORT_FUNCTION_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ token: SESSION_TOKEN, action: "test" }) });
       const r = await resp.json().catch(() => ({ ok: false, error: "Funktion nicht erreichbar (HTTP " + resp.status + ")" }));
       if (r.busy) out.textContent = "Ein Abruf läuft gerade – gleich nochmal versuchen.";
       else if (!r.ok && r.error) out.textContent = "✗ " + r.error;
-      else out.textContent = `✓ Test-Import: ${r.added || 0} Dokument(e) geholt${r.duplicates ? `, ${r.duplicates} schon vorhanden` : ""}.`;
+      else out.textContent = `✓ Test-Import: ${r.added || 0} Dokument(e) geholt${r.duplicates ? `, ${r.duplicates} schon vorhanden` : ""}${r.skipped ? `, ${r.skipped} Mail(s) ohne Anhang übersprungen` : ""}.`;
     } catch (err) { out.textContent = "✗ " + (err.message || err); }
     el.disabled = false;
     await loadInbox(true);
