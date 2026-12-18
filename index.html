@@ -3434,7 +3434,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.4"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.18.6"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -4713,16 +4713,17 @@ function renderOrders() {
   </div>
   <div class="card" style="padding:0;">
     <table>
-      <thead><tr><th>Nr.</th><th>Datum</th><th>Kunde</th><th class="num">Betrag (geschätzt)</th><th>Status</th></tr></thead>
+      <thead><tr><th>Nr.</th><th>Datum</th><th>Kunde</th><th>Lieferung</th><th class="num">Betrag (geschätzt)</th><th>Status</th></tr></thead>
       <tbody>
         ${list.length ? list.map(o => `
           <tr class="clickable" data-goto-order="${o.id}">
             <td class="mono"><b>${esc(o.number)}</b></td>
             <td data-label="Datum">${fmtDate(o.date)}</td>
             <td data-label="Kunde">${esc(customerName(customerById(o.customerId)))}</td>
+            <td data-label="Lieferung" style="${orderDeliveryOverdue(o) ? "color:var(--rust);font-weight:600;" : ""}">${o.deliveryDate ? deliveryLabel(o.deliveryDate) : "—"}</td>
             <td class="num" data-label="Betrag">${fmtCurrency(orderTotal(o))}</td>
             <td data-label="Status">${orderStatusBadge(o.status)}</td>
-          </tr>`).join("") : `<tr class="empty-row"><td colspan="5">Keine Aufträge gefunden</td></tr>`}
+          </tr>`).join("") : `<tr class="empty-row"><td colspan="6">Keine Aufträge gefunden</td></tr>`}
       </tbody>
     </table>
   </div>
@@ -4749,7 +4750,7 @@ function renderOrderDetail(id) {
   return `
   <span class="back-link" data-nav="orders">${iconArrowLeft()} Alle Aufträge</span>
   <div class="page-head">
-    <div><h1>Auftrag ${esc(order.number)}</h1><div class="sub">${esc(customerName(c))} · ${fmtDate(order.date)}</div></div>
+    <div><h1>Auftrag ${esc(order.number)}</h1><div class="sub">${esc(customerName(c))} · ${fmtDate(order.date)}${order.deliveryDate ? ` · <span style="${orderDeliveryOverdue(order) ? "color:var(--rust);font-weight:600;" : ""}">Lieferung voraussichtlich ${deliveryLabel(order.deliveryDate)}${orderDeliveryOverdue(order) ? " – überschritten" : ""}</span>` : ""}</div></div>
     <div class="head-actions">
       <select id="orderStatusChanger" data-order-id="${order.id}" class="btn" style="font-family:inherit;" ${order.status==='abgerechnet'?'disabled':''}>
         <option value="offen" ${order.status==="offen"?"selected":""}>Offen</option>
@@ -5422,6 +5423,16 @@ function renderOrderForm(editId) {
             <option value="erledigt" ${editing&&editing.status==="erledigt"?"selected":""}>Erledigt</option>
           </select>
         </div>
+      </div>
+      <div class="field">
+        <label>Voraussichtliches Lieferdatum</label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="date" id="o_delivery" value="${editing ? esc(editing.deliveryDate || "") : ""}" style="max-width:190px;">
+          ${[1, 2, 3, 4, 6, 8].map(w => `<button type="button" class="btn btn-sm" data-deliv-weeks="${w}">+${w} ${w === 1 ? "Woche" : "Wochen"}</button>`).join("")}
+          <button type="button" class="btn btn-sm" data-deliv-weeks="0" title="Termin entfernen">✕</button>
+        </div>
+        <div class="hint" id="o_delivery_hint">${deliveryHint(editing ? editing.deliveryDate : "")}</div>
+        <div class="hint">Steht in der Auftragsbestätigung (PDF und E-Mail).</div>
       </div>
       <div class="field">
         <label>Notiz</label>
@@ -6757,6 +6768,7 @@ function wireOrderForm() {
       date,
       status: document.getElementById("o_status").value,
       note: document.getElementById("o_note").value.trim(),
+      deliveryDate: (document.getElementById("o_delivery") || {}).value || "",
       actualProdMinutes: actualProdMinRaw === "" ? null : (Number(actualProdMinRaw) || 0),
       items,
     };
@@ -9629,6 +9641,8 @@ function renderTodayPanel() {
     quotesOpen.length && { cls: "", n: quotesOpen.length, t: "Angebote offen", s: "warten auf Antwort", nav: "quotes" },
     (INBOX.items || []).length && { cls: "warn", n: INBOX.items.length, t: "Neue Rechnungen im Postfach", s: "prüfen & übernehmen", fibu: "eingang" },
     openPayables().filter(incomingOverdue).length && { cls: "bad", n: openPayables().filter(incomingOverdue).length, t: "Lieferantenrechnungen überfällig", s: fmtCurrency(openPayables().filter(incomingOverdue).reduce((t, x) => t + Number(x.amount), 0)), fibu: "eingang" },
+    (DB.orders || []).filter(orderDeliveryOverdue).length && { cls: "bad", n: (DB.orders || []).filter(orderDeliveryOverdue).length, t: "Liefertermine überschritten", s: "Aufträge noch offen", nav: "orders" },
+    (DB.orders || []).filter(o => !orderDeliveryOverdue(o) && o.deliveryDate && (o.status === "offen" || o.status === "in_bearbeitung") && o.deliveryDate <= addDaysISO(todayISO(), 7)).length && { cls: "warn", n: (DB.orders || []).filter(o => !orderDeliveryOverdue(o) && o.deliveryDate && (o.status === "offen" || o.status === "in_bearbeitung") && o.deliveryDate <= addDaysISO(todayISO(), 7)).length, t: "Lieferungen in 7 Tagen", s: "Aufträge fertigstellen", nav: "orders" },
   ].filter(Boolean);
   if (!INBOX.loaded && !INBOX.loading && SESSION_TOKEN) setTimeout(() => loadInbox(), 0);
   const bal = accountBalances();
@@ -9824,6 +9838,8 @@ function mailModeBanner(mode) {
 }
 function validEmail(s) { return /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(s || "").trim()); }
 
+// Hinweis ganz oben in jeder Kunden-Mail (kann in der Vorschau gelöscht/geändert werden)
+const MAIL_AUTO_NOTE = "(Diese E-Mail wurde automatisch von unserem Auftragssystem erstellt.)";
 let MAIL_SENDER = null;
 async function mailSender(force) {
   if (MAIL_SENDER && !force) return MAIL_SENDER;
@@ -9915,12 +9931,14 @@ function renderOrderConfirmationSheet(order, c) {
         <h1>Auftragsbestätigung</h1>
         <div class="date">Auftrags-Nr.: ${esc(order.number)}</div>
         <div class="date">Datum: ${fmtDate(todayISO())}</div>
+        ${order.deliveryDate ? `<div class="date">Voraussichtliche Lieferung: ${deliveryLabel(order.deliveryDate)}</div>` : ""}
         ${obj ? renderInvoiceObjectMeta({ objectAddress: obj }) : ""}
       </div>
       <div class="invoice-header-spacer"></div>
       <div class="dun-letter-text quote-text">
         <p>${esc(plainGreeting(c))}</p>
         <p>vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihnen den Auftrag Nr. ${esc(order.number)} vom ${fmtDate(order.date)}. Ihr Auftrag ist bei uns angelegt und wird jetzt bearbeitet.</p>
+        ${order.deliveryDate ? `<p>Der voraussichtliche Liefertermin für diesen Auftrag ist der <b>${deliveryLabel(order.deliveryDate)}</b>.</p>` : ""}
       </div>
       <table class="invoice-items" style="margin-top:14px;">
         <thead><tr><th style="width:6%">POS</th><th>Beschreibung</th><th class="num" style="width:14%">Anzahl</th><th class="num" style="width:14%">Preis</th><th class="num" style="width:16%">Summe</th></tr></thead>
@@ -9987,7 +10005,7 @@ function orderMailTexts(order, c) {
   const comp = DB.settings.company;
   return {
     subject: `Auftragsbestätigung ${order.number} – ${comp.brand || "FreakyWood"}`,
-    text: `${plainGreeting(c)}\n\nvielen Dank für Ihren Auftrag! Wir haben ihn unter der Nummer ${order.number} angelegt und beginnen jetzt mit der Bearbeitung.\n\nIm Anhang finden Sie die Auftragsbestätigung mit allen Positionen. Die Rechnung erhalten Sie nach Fertigstellung.\n\nBei Fragen antworten Sie einfach auf diese E-Mail und nennen Sie bitte die Auftragsnummer ${order.number}.\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`,
+    text: `${plainGreeting(c)}\n\nvielen Dank für Ihren Auftrag! Wir haben ihn unter der Nummer ${order.number} angelegt und beginnen jetzt mit der Bearbeitung.\n\n${order.deliveryDate ? `Der voraussichtliche Liefertermin ist der ${deliveryLabel(order.deliveryDate)}.\n\n` : ""}Im Anhang finden Sie die Auftragsbestätigung mit allen Positionen. Die Rechnung erhalten Sie nach Fertigstellung.\n\nBei Fragen antworten Sie einfach auf diese E-Mail und nennen Sie bitte die Auftragsnummer ${order.number}.\n\nMit freundlichen Grüßen\n${mailSignatureBlock()}`,
   };
 }
 function quoteMailTexts(quote, c) {
@@ -10036,7 +10054,7 @@ async function openMailDialog(opts) {
       </div>
       <div class="mail-row"><label>Kopie</label><label class="mail-save-addr" style="margin-top:6px;"><input type="checkbox" id="mdCcInfo" ${(() => { try { return localStorage.getItem("fw_cc_info") === "1"; } catch (e) { return false; } })() ? "checked" : ""}> Kopie (CC) an info@freakywood.de</label></div>
       <div class="mail-row"><label>Betreff</label><input type="text" id="mdSubject" class="mail-input" value="${esc(opts.subject)}"></div>
-      <div class="mail-row"><label>Text</label><textarea id="mdText" class="mail-input" rows="11">${esc(opts.text)}</textarea></div>
+      <div class="mail-row"><label>Text</label><textarea id="mdText" class="mail-input" rows="12">${esc(MAIL_AUTO_NOTE + "\n\n" + opts.text)}</textarea></div>
       <div class="mail-row"><label>Anhang</label>
         <div class="mail-att"><span class="mail-att-name">📄 <b id="mdAttName">${esc(opts.filename)}</b> <span id="mdAttInfo" class="fb-desc"></span></span>
           <button type="button" class="btn btn-sm" id="mdPreview">PDF ansehen</button></div>
@@ -10069,7 +10087,8 @@ async function openMailDialog(opts) {
     const sel = options.filter(o => checkedList().includes(o.email));
     const g = (sel.length === 1 && contactGreeting(sel[0].name)) || opts.text.split("\n")[0];
     const lines = $("mdText").value.split("\n");
-    if (lines[0] === autoGreeting && g !== autoGreeting) { lines[0] = g; $("mdText").value = lines.join("\n"); }
+    const gi = lines.indexOf(autoGreeting);
+    if (gi >= 0 && g !== autoGreeting) { lines[gi] = g; $("mdText").value = lines.join("\n"); }
     autoGreeting = g;
   };
   document.querySelectorAll(".mdToCb").forEach(cb => cb.onchange = () => { checkTo(); updateGreeting(); });
@@ -10966,6 +10985,42 @@ document.addEventListener("change", async (e) => {
   if (e.target.id !== "inboxNotify") return;
   try { await rpc("crm_import_set_notify", { p_token: SESSION_TOKEN, p_on: e.target.checked }); INBOX.notify = e.target.checked; showToast(e.target.checked ? "Hinweis-Mail an info@ ist an" : "Hinweis-Mail an info@ ist aus"); }
   catch (err) { e.target.checked = !e.target.checked; showToast(isSetupMissingError(err) ? "Bitte zuerst Schritt 8 (8_auto_import.sql) ausführen." : "Fehler: " + (err.message || err)); }
+});
+
+
+/* ============================================================
+   AUFTRAG: voraussichtliches Lieferdatum (order.deliveryDate, "JJJJ-MM-TT")
+   ============================================================ */
+function isoWeek(iso) {
+  const d = new Date(iso + "T12:00:00");
+  if (isNaN(d)) return null;
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t - y0) / 86400000 + 1) / 7);
+}
+function deliveryLabel(iso) { if (!iso) return ""; const w = isoWeek(iso); return `${fmtDate(iso)}${w ? ` (KW ${w})` : ""}`; }
+function orderDeliveryOverdue(o) { return !!(o && o.deliveryDate && o.deliveryDate < todayISO() && (o.status === "offen" || o.status === "in_bearbeitung")); }
+function deliveryHint(iso, baseIso) {
+  if (!iso) return "noch kein Termin";
+  const days = Math.round((new Date(iso) - new Date(baseIso || todayISO())) / 86400000);
+  const w = isoWeek(iso);
+  return `KW ${w} · ${days < 0 ? "liegt in der Vergangenheit" : days === 0 ? "heute" : days < 14 ? `in ${days} Tagen` : `in ca. ${Math.round(days / 7)} Wochen`}`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-deliv-weeks]");
+  if (!b) return;
+  e.preventDefault();
+  const inp = document.getElementById("o_delivery");
+  if (!inp) return;
+  const w = Number(b.dataset.delivWeeks);
+  inp.value = w ? addDaysISO(todayISO(), w * 7) : "";
+  const h = document.getElementById("o_delivery_hint"); if (h) h.textContent = deliveryHint(inp.value);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "o_delivery") return;
+  const h = document.getElementById("o_delivery_hint"); if (h) h.textContent = deliveryHint(e.target.value);
 });
 
 </script>
