@@ -1114,6 +1114,14 @@ textarea.mail-input{resize:vertical;line-height:1.45;}
 .privacy-badge{position:fixed;left:14px;bottom:14px;z-index:900;background:#141414;color:#fff;border:0;border-radius:99px;padding:8px 14px;font:600 12.5px/1 inherit;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;}
 @media (max-width:700px){ .privacy-badge{bottom:84px;} }
 @media print { .privacy-badge{display:none !important;} }
+.acc-upcoming{margin-top:10px;font-size:12.5px;padding:8px 12px;border-radius:8px;background:#f4f6fa;}
+.rec-table td,.rec-table th{font-size:12.5px;}
+.inc-asset{border:1px solid var(--line-soft);border-radius:8px;padding:10px 12px;margin:6px 0 10px;}
+/* ---- Passkeys ---- */
+.pk-or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:var(--ink-faint);font-size:12px;}
+.pk-or::before,.pk-or::after{content:"";flex:1;height:1px;background:var(--line-soft);}
+.pk-btn{width:100%;justify-content:center;gap:8px;padding:10px;font-weight:600;}
+.pk-btn{display:flex;align-items:center;}.pk-btn svg{flex-shrink:0;}
 </style>
 </head>
 <body>
@@ -3444,7 +3452,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
    ============================================================ */
 
 const STORAGE_KEY = "freakywood-crm-data-v1";
-const APP_VERSION = "2026.12.18.10"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
+const APP_VERSION = "2026.12.19.2"; // Format: JJJJ.MM.TT.N — bei jeder Änderung an dieser Datei hochzählen
 
 let DB = null;           // { customers, products, invoices, settings }
 let VIEW = { tab: "dashboard", id: null }; // current view state
@@ -3759,6 +3767,7 @@ function renderLockScreen() {
         <div id="lockError" class="lock-error"></div>
         <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px;">Anmelden</button>
       </form>
+      <div id="pkLoginBox"></div>
     </div>
   </div>`;
 }
@@ -3768,6 +3777,7 @@ function wireLockScreen() {
   const input = document.getElementById("lockInput");
   const userSelect = document.getElementById("lockUser");
   input.focus();
+  try { setupPasskeyLogin(); } catch (e) {}
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = form.querySelector('button[type="submit"]');
@@ -5622,7 +5632,8 @@ function renderSettings() {
     <div class="card">
       <p style="font-size:13px;color:var(--ink-soft);">Nur Admins können die Firmen-Einstellungen ändern. Deine eigene PIN kannst du hier selbst ändern.</p>
     </div>
-    ${renderOwnPinCard()}`;
+    ${renderOwnPinCard()}
+  ${renderPasskeyCard()}`;
   }
   const comp = DB.settings.company;
   return `
@@ -5666,6 +5677,7 @@ function renderSettings() {
   ${renderMailSettingsCard()}
   ${renderPrivacyCard()}
   ${renderOwnPinCard()}
+  ${renderPasskeyCard()}
   ${renderUsersCard()}
   ${renderDunningSettingsCard()}
   ${renderLetterheadCard()}
@@ -8860,7 +8872,7 @@ function fibuJournal(p, mode) {
     if (!inPeriod(e.date, p)) return;
     rows.push({ src: "fibu", id: e.id, kind: e.kind, date: e.date, number: e.number, partner: e.partner,
       description: e.description, category: e.category, catLabel: fibuCatLabel(e.category) + (isAsset(e) ? " (Anlagegut)" : ""),
-      amount: Number(e.amount) || 0, payment: e.payment, beleg: e.beleg || null, hasDoc: !!e.beleg, asset: isAsset(e) });
+      amount: Number(e.amount) || 0, payment: e.payment, beleg: e.beleg || null, hasDoc: !!e.beleg, asset: isAsset(e), recurring: !!e.recurringId });
   });
   rows.sort((a, b) => a.date.localeCompare(b.date) || String(a.number).localeCompare(String(b.number)));
   return rows;
@@ -8873,6 +8885,7 @@ function sumBy(rows, f) { return rows.reduce((s, r) => s + (f ? f(r) : r.amount)
    ============================================================ */
 function renderFibu() {
   if (migrateSuppliers()) setTimeout(() => saveData(true), 0);
+  checkRecurringOnce();
   let sub = VIEW.fibuTab || "uebersicht";
   if (sub === "export") sub = "abschluss";
   const p = fibuPeriod();
@@ -8904,7 +8917,7 @@ function renderFibu() {
     </div>
   </div>
   ${activeTab === "abschluss" ? renderFibuSteps(p, sub) : ""}
-  ${sub === "eingang" ? renderFibuIncoming() : sub === "lieferanten" ? renderSuppliers() : sub === "buchungen" ? renderFibuList(p) : sub === "anlagen" ? renderFibuAssets(p) : sub === "euer" ? renderFibuEuer(p)
+  ${sub === "eingang" ? renderFibuIncoming() : sub === "lieferanten" ? renderSuppliers() : sub === "buchungen" ? renderRecurringCard() + renderFibuList(p) : sub === "anlagen" ? renderFibuAssets(p) : sub === "euer" ? renderFibuEuer(p)
     : sub === "pruefen" ? renderFibuCheck(p) : sub === "abschluss" ? renderFibuClose(p) : renderFibuOverview(p)}
   `;
 }
@@ -9027,7 +9040,7 @@ function renderFibuList(p) {
             <td class="num" data-label="Betrag" style="color:${r.kind === "einnahme" ? "var(--sage)" : "var(--ink)"}">${r.kind === "einnahme" ? "+" : "−"}${fmtCurrency(r.amount)}</td>
             <td style="white-space:nowrap;text-align:right;">
               ${r.beleg ? `<button class="btn btn-sm btn-ghost" data-beleg-view="${r.id}" title="Beleg ansehen">📎</button>` :
-                r.src === "fibu" && r.kind === "ausgabe" ? `<span class="fb-missing" title="Beleg fehlt">kein Beleg</span>` : ""}
+                r.recurring ? `<span class="chip" title="Automatisch aus Dauerauftrag">Dauerauftrag</span>` : r.src === "fibu" && r.kind === "ausgabe" ? `<span class="fb-missing" title="Beleg fehlt">kein Beleg</span>` : ""}
             </td>
           </tr>`).join("") : `<tr class="empty-row"><td colspan="6">Keine Buchungen im Zeitraum</td></tr>`}
       </tbody>
@@ -9638,7 +9651,8 @@ function renderTodayPanel() {
   const overdue = DB.invoices.filter(isOverdue);
   const overdueSum = overdue.reduce((s, i) => s + invoiceTotal(i), 0);
   const follow = (DB.quotes || []).filter(q => typeof quoteFollowUpDue === "function" && quoteFollowUpDue(q));
-  const noBeleg = (DB.fibu || []).filter(e => e.kind === "ausgabe" && !e.beleg);
+  checkRecurringOnce();
+  const noBeleg = (DB.fibu || []).filter(e => e.kind === "ausgabe" && !e.beleg && !e.recurringId);
   const lowS = lowStockItems(), lowM = lowStockMaterials();
   const ordersOpen = (DB.orders || []).filter(o => o.status === "offen" || o.status === "in_bearbeitung");
   const quotesOpen = (DB.quotes || []).filter(q => q.status === "offen");
@@ -9684,7 +9698,7 @@ function fibuMonthClosed(dateISO) { return !!(dateISO && fibuClosedMap()[dateISO
 function fibuIssues(p) {
   const issues = [];
   const inP = d => !p || inPeriod(d, p);
-  fibuEntries().filter(e => e.kind === "ausgabe" && !e.beleg && inP(e.date)).forEach(e =>
+  fibuEntries().filter(e => e.kind === "ausgabe" && !e.beleg && !e.recurringId && inP(e.date)).forEach(e =>
     issues.push({ type: "beleg", date: e.date, id: e.id, title: `${e.number} · ${e.partner}`, sub: `${e.description} · ${fmtCurrency(e.amount)}`, hint: "Beleg fehlt", action: "Beleg hinzufügen" }));
   fibuEntries().filter(e => e.kind === "ausgabe" && e.category === "anschaffung" && Number(e.amount) > GWG_LIMIT && !isAsset(e) && inP(e.date)).forEach(e =>
     issues.push({ type: "afa", date: e.date, id: e.id, title: `${e.number} · ${e.partner}`, sub: `${e.description} · ${fmtCurrency(e.amount)}`, hint: `Anschaffung über ${GWG_LIMIT} € ohne Abschreibung`, action: "Abschreibung festlegen" }));
@@ -10547,6 +10561,8 @@ function renderAccountsCard() {
       <div class="acc-box minus" data-fibu-tab="eingang"><div class="label">− Offene Lieferantenrechnungen</div><div class="value mono">${fmtCurrency(sPay)}</div><div class="delta">${pay.length} offen${pay.filter(incomingOverdue).length ? ` · ${pay.filter(incomingOverdue).length} überfällig` : ""}</div></div>
       <div class="acc-box result"><div class="label">= Wenn alles bezahlt ist</div><div class="value mono ${total + sRecv - sPay < 0 ? "neg" : ""}">${fmtCurrency(total + sRecv - sPay)}</div><div class="delta">Bank + Kasse ${fmtCurrency(total)}</div></div>
     </div>
+    ${(() => { const up = typeof upcomingRecurring === "function" ? upcomingRecurring(30) : []; if (!up.length) return ""; const sum = up.reduce((t, u) => t + u.amount, 0);
+      return `<div class="acc-upcoming"><b>Daueraufträge nächste 30 Tage: ${fmtCurrency(sum)}</b> <span class="fb-desc">${up.slice(0, 5).map(u => `${fmtDate(u.d)} ${esc(u.r.name)} ${fmtCurrency(Math.abs(u.amount))}`).join(" · ")}${up.length > 5 ? " …" : ""}</span> <a href="#" data-fibu-tab="buchungen">verwalten</a></div>`; })()}
     <div class="acc-check">
       <span>Stimmt der Bankstand? Kontoauszug-Stand eintragen:</span>
       <input type="number" step="0.01" id="accCheckVal" placeholder="z. B. ${Math.round(b.bank)}" style="max-width:140px;">
@@ -10677,7 +10693,7 @@ function renderFibuIncoming() {
           <td data-label="Datum">${fmtDate(x.date)}</td>
           <td data-label="Fällig" style="${incomingOverdue(x) ? "color:var(--rust);font-weight:600;" : ""}">${x.dueDate ? fmtDate(x.dueDate) : "—"}</td>
           <td class="num" data-label="Betrag">${fmtCurrency(x.amount)}</td>
-          <td data-label="Status">${incomingStatusBadge(x)} ${x.beleg ? `<span title="Beleg vorhanden">📎</span>` : ""}</td>
+          <td data-label="Status">${incomingStatusBadge(x)} ${x.asset ? `<span class="chip" title="Anlagegut – wird abgeschrieben">AfA ${Number(x.asset.years)} J.</span>` : ""} ${x.beleg ? `<span title="Beleg vorhanden">📎</span>` : ""}</td>
           <td>${x.status === "offen" ? `<button class="btn btn-sm" data-incoming-pay="${x.id}">Bezahlt ✓</button>` : ""}</td>
         </tr>`).join("") : `<tr class="empty-row"><td colspan="8">${f === "offen" ? "Keine offenen Eingangsrechnungen 🎉" : "Keine Eingangsrechnungen gefunden"}</td></tr>`}</tbody>
     </table>
@@ -10730,6 +10746,21 @@ async function openIncomingModal(opts) {
           </div>
           <div class="hint">Bezahlte Rechnungen erscheinen automatisch als Ausgabe in der FiBu und werden vom Kontostand abgezogen.</div>
         </div>
+        <div id="incAssetBox" class="fb-asset inc-asset" style="display:none;">
+          <div style="font-size:12.5px;font-weight:600;margin-bottom:6px;">Anschaffung – sofort absetzen oder als Anlagegut abschreiben?</div>
+          <div class="fb-asset-opts">
+            <label class="lh-opt"><input type="radio" name="incAfa" value="sofort" ${v.asset ? "" : "checked"}> Sofort als Ausgabe (bis ${GWG_LIMIT} €)</label>
+            <label class="lh-opt"><input type="radio" name="incAfa" value="afa" ${v.asset ? "checked" : ""}> Als Anlagegut über Jahre abschreiben</label>
+          </div>
+          <div id="incAfaFields" style="display:none;margin-top:8px;">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input type="number" id="inc_years" min="1" max="50" step="1" value="${v.asset ? Number(v.asset.years) : ""}" placeholder="Jahre" style="max-width:90px;">
+              <select id="inc_preset" style="flex:1;min-width:200px;"><option value="">Nutzungsdauer wählen…</option>${AFA_PRESETS.map(x => `<option value="${x.years}">${esc(x.label)}</option>`).join("")}</select>
+            </div>
+            <div id="incAfaPreview" class="fb-afa-preview"></div>
+          </div>
+          <div class="hint" id="incAssetHint"></div>
+        </div>
         <div id="incDup" class="mail-warn"></div>
         <div id="incErr" class="lock-error" style="text-align:left;"></div>
         <div class="modal-actions" style="flex-wrap:wrap;">
@@ -10749,7 +10780,31 @@ async function openIncomingModal(opts) {
     const s = supplierById(supSel.value); if (s && s.category && !x) $("inc_cat").value = s.category;
     checkDup();
   };
-  $("inc_paid").onchange = () => { $("incPaidFields").style.display = $("inc_paid").checked ? "" : "none"; };
+  $("inc_paid").onchange = () => { $("incPaidFields").style.display = $("inc_paid").checked ? "" : "none"; assetUi(); };
+  // Anlagegut-Vorschlag: bei Anschaffungen / Werkzeug oder Beträgen über der GWG-Grenze
+  let afaTouched = !!(x && x.asset);
+  const afaMode = () => (document.querySelector('input[name="incAfa"]:checked') || {}).value;
+  const assetUi = () => {
+    const amt = Number($("inc_amount").value) || 0, cat = $("inc_cat").value;
+    const show = cat === "anschaffung" || cat === "werkzeug" || amt > GWG_LIMIT;
+    $("incAssetBox").style.display = show ? "" : "none";
+    if (show && !afaTouched) document.querySelector(`input[name="incAfa"][value="${amt > GWG_LIMIT && (cat === "anschaffung" || cat === "werkzeug") ? "afa" : "sofort"}"]`).checked = true;
+    const afa = show && afaMode() === "afa";
+    $("incAfaFields").style.display = afa ? "" : "none";
+    $("incAssetHint").textContent = show && !afa && amt > GWG_LIMIT && (cat === "anschaffung" || cat === "werkzeug") ? `Über ${GWG_LIMIT} € muss eine Anschaffung in der Regel abgeschrieben werden.` : "";
+    const y = Number($("inc_years").value), prev = $("incAfaPreview");
+    if (afa && y > 0 && amt > 0) {
+      const d = ($("inc_paid").checked && $("inc_paiddate").value) || $("inc_date").value || todayISO();
+      const tmp = { kind: "ausgabe", amount: amt, date: d, asset: { years: y } };
+      const [ey, em] = assetFullyDepreciatedYm(tmp).split("-");
+      const lines = []; for (let yy = Number(d.slice(0, 4)); yy <= Number(ey) && lines.length < 8; yy++) { const am = assetAmounts(tmp, { from: `${yy}-01-01`, to: `${yy}-12-31` }); if (am.afa) lines.push(`<span>${yy}: <b>${fmtCurrency(am.afa)}</b></span>`); }
+      prev.innerHTML = `${y === 1 ? "Komplett im Kaufjahr abgeschrieben" : `Pro Jahr: <b>${fmtCurrency(amt / y)}</b>`} · voll abgeschrieben Ende <b>${em}/${ey}</b><div class="fb-afa-years">${lines.join("")}</div><div class="hint">Erscheint nach dem Bezahlen automatisch unter Abschluss &amp; Steuer → Anlagen &amp; AfA.</div>`;
+    } else prev.innerHTML = afa ? "Nutzungsdauer eintragen – dann erscheint hier der Abschreibungsplan." : "";
+  };
+  document.querySelectorAll('input[name="incAfa"]').forEach(r => r.onchange = () => { afaTouched = true; assetUi(); });
+  $("inc_amount").addEventListener("input", assetUi); $("inc_cat").addEventListener("change", assetUi);
+  $("inc_years").oninput = assetUi; $("inc_preset").onchange = () => { if ($("inc_preset").value) $("inc_years").value = $("inc_preset").value; $("inc_preset").value = ""; assetUi(); };
+  assetUi();
   const checkDup = () => {
     const sid = supSel.value, no = $("inc_no").value.trim();
     const d = no && incomingList().find(y => y !== x && y.invoiceNo && y.invoiceNo.trim() === no && (sid ? y.supplierId === sid : true));
@@ -10794,6 +10849,9 @@ async function openIncomingModal(opts) {
     let sid = supSel.value; const sname = $("inc_supname").value.trim();
     if (!sid && !sname) { $("incErr").textContent = "Bitte einen Lieferanten wählen oder den Namen eingeben."; return; }
     if (!date || !(amount > 0)) { $("incErr").textContent = "Bitte Rechnungsdatum und Betrag angeben."; return; }
+    const assetOn = $("incAssetBox").style.display !== "none" && afaMode() === "afa";
+    const assetYears = Math.round(Number($("inc_years").value));
+    if (assetOn && !(assetYears >= 1 && assetYears <= 50)) { $("incErr").textContent = "Bitte die Nutzungsdauer in Jahren angeben (Anlagegut)."; return; }
     if (INC_PENDING_BELEG && INC_PENDING_BELEG.uploading) { $("incErr").textContent = "Bitte warten, bis der Beleg hochgeladen ist."; return; }
     const paid = $("inc_paid").checked;
     const paidDate = paid ? ($("inc_paiddate").value || todayISO()) : null;
@@ -10811,7 +10869,8 @@ async function openIncomingModal(opts) {
       const vals = {
         supplierId: sup.id, supplierName: sup.name, invoiceNo: $("inc_no").value.trim(), date, dueDate: $("inc_due").value || "",
         amount, net: $("inc_net").value === "" ? null : Number($("inc_net").value), vat: $("inc_vat").value === "" ? null : Number($("inc_vat").value),
-        category: $("inc_cat").value, description: $("inc_desc").value.trim(),
+        category: assetOn ? "anschaffung" : $("inc_cat").value, description: $("inc_desc").value.trim(),
+        asset: assetOn ? { years: assetYears } : null,
       };
       let rec = x;
       if (!rec) {
@@ -10848,6 +10907,7 @@ function syncIncomingFibu(rec) {
   if (!e) { rec.fibuId = null; return; }
   const sup = supplierById(rec.supplierId);
   Object.assign(e, { partner: sup ? sup.name : rec.supplierName, supplierId: rec.supplierId, amount: rec.amount, category: rec.category,
+    asset: rec.asset && Number(rec.asset.years) > 0 ? { years: Number(rec.asset.years) } : null,
     description: rec.description || `Rechnung ${rec.invoiceNo || rec.number}`, beleg: rec.beleg || e.beleg || null,
     note: `Eingangsrechnung ${rec.number}${rec.invoiceNo ? " · Re-Nr. " + rec.invoiceNo : ""}` });
 }
@@ -11163,6 +11223,303 @@ new MutationObserver(() => {
   __pvTimer = setTimeout(() => { markMoney(document.body); renderPrivacyBadge(); }, 30);
 }).observe(document.body, { childList: true, subtree: true, characterData: true });
 document.body.classList.toggle("privacy", PRIVACY);
+
+
+/* ============================================================
+   DAUERAUFTRÄGE (z. B. Miete, Leasing, Versicherung, Kredit-Rate)
+   DB.recurring = [{ id, name, kind:"ausgabe"|"einnahme", partner, supplierId, amount, category,
+                     payment, interval:"monat"|"quartal"|"halbjahr"|"jahr", day, start, end, active, booked:[dates] }]
+   Fällige Termine werden automatisch als FiBu-Buchung angelegt (Datum = Fälligkeit),
+   damit der Kontostand stimmt. Gelöschte Buchungen werden nicht neu angelegt.
+   ============================================================ */
+const REC_INTERVALS = { monat: { label: "monatlich", m: 1 }, quartal: { label: "vierteljährlich", m: 3 }, halbjahr: { label: "halbjährlich", m: 6 }, jahr: { label: "jährlich", m: 12 } };
+function recurringList() { if (!Array.isArray(DB.recurring)) DB.recurring = []; return DB.recurring; }
+function recDate(y, m, day) { const last = new Date(y, m + 1, 0).getDate(); return `${y}-${String(m + 1).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`; }
+function recDueDates(r, from, until) {
+  const out = [];
+  if (!r.start) return out;
+  const step = (REC_INTERVALS[r.interval] || REC_INTERVALS.monat).m;
+  let y = Number(r.start.slice(0, 4)), m = Number(r.start.slice(5, 7)) - 1;
+  const day = Number(r.day) || Number(r.start.slice(8, 10)) || 1;
+  for (let i = 0; i < 600; i++) {
+    const d = recDate(y, m, day);
+    if (d > until || (r.end && d > r.end)) break;
+    if (d >= r.start && d >= from) out.push(d);
+    m += step; while (m > 11) { m -= 12; y++; }
+  }
+  return out;
+}
+function recNext(r) { const d = recDueDates(r, addDaysISO(todayISO(), 1), addDaysISO(todayISO(), 400)); return d[0] || null; }
+function runRecurring() {
+  if (!DB || !Array.isArray(DB.recurring) || !DB.recurring.length) return 0;
+  const today = todayISO(); let n = 0;
+  if (!Array.isArray(DB.fibu)) DB.fibu = [];
+  DB.recurring.filter(r => r.active !== false).forEach(r => {
+    if (!Array.isArray(r.booked)) r.booked = [];
+    recDueDates(r, r.start, today).forEach(d => {
+      const id = `fb_rec_${r.id}_${d}`;
+      if (r.booked.includes(d) || fibuEntryById(id) || fibuMonthClosed(d)) return;
+      DB.fibu.push({ id, kind: r.kind || "ausgabe", number: nextFibuNumber(r.kind || "ausgabe", d), date: d, partner: r.partner, supplierId: r.supplierId || null,
+        description: `${r.name} (${(REC_INTERVALS[r.interval] || REC_INTERVALS.monat).label})`, category: r.category, amount: Number(r.amount) || 0,
+        payment: r.payment || "lastschrift", note: "Dauerauftrag – automatisch gebucht", orderId: null, beleg: null, asset: null, disposalDate: null,
+        recurringId: r.id, createdBy: "automatisch" });
+      r.booked.push(d); n++;
+    });
+    if (r.booked.length > 120) r.booked = r.booked.slice(-120);
+  });
+  return n;
+}
+let RECUR_CHECKED = null;
+function checkRecurringOnce() {
+  if (!DB || !SESSION_TOKEN || RECUR_CHECKED === todayISO()) return;
+  RECUR_CHECKED = todayISO();
+  const n = runRecurring();
+  if (n) setTimeout(async () => { await saveData(true); showToast(`${n} Dauerauftrag-Buchung${n === 1 ? "" : "en"} automatisch angelegt`); render(); }, 0);
+}
+function upcomingRecurring(days) {
+  const from = addDaysISO(todayISO(), 1), until = addDaysISO(todayISO(), days || 30);
+  const out = [];
+  recurringList().filter(r => r.active !== false).forEach(r => recDueDates(r, from, until).forEach(d => out.push({ r, d, amount: (r.kind === "einnahme" ? 1 : -1) * (Number(r.amount) || 0) })));
+  return out.sort((a, b) => a.d.localeCompare(b.d));
+}
+function renderRecurringCard() {
+  const list = recurringList().slice().sort((a, b) => (a.active === false) - (b.active === false) || a.name.localeCompare(b.name));
+  const monthly = list.filter(r => r.active !== false).reduce((s, r) => s + (r.kind === "einnahme" ? 1 : -1) * (Number(r.amount) || 0) / (REC_INTERVALS[r.interval] || REC_INTERVALS.monat).m, 0);
+  return `<details class="card fb-details" ${VIEW.recOpen ? "open" : ""} id="recDetails">
+    <summary><b>Daueraufträge</b><span>${list.length ? `${list.filter(r => r.active !== false).length} aktiv · im Schnitt ${fmtCurrency(monthly)} pro Monat` : "z. B. Miete, Leasing, Versicherung – werden automatisch gebucht"}</span></summary>
+    <div style="margin-top:12px;">
+      ${list.length ? `<table class="rec-table"><thead><tr><th>Bezeichnung</th><th>An / Von</th><th>Rhythmus</th><th>Nächster Termin</th><th class="num">Betrag</th><th></th></tr></thead><tbody>
+        ${list.map(r => `<tr class="clickable" data-rec-edit="${r.id}" style="${r.active === false ? "opacity:.5;" : ""}">
+          <td><b>${esc(r.name)}</b>${r.active === false ? ` <span class="chip">pausiert</span>` : ""}</td><td>${esc(r.partner || "—")}</td>
+          <td>${esc((REC_INTERVALS[r.interval] || REC_INTERVALS.monat).label)}, am ${Number(r.day) || 1}.</td>
+          <td>${r.active === false ? "—" : (recNext(r) ? fmtDate(recNext(r)) : "beendet")}</td>
+          <td class="num" style="color:${r.kind === "einnahme" ? "var(--sage)" : "inherit"}">${r.kind === "einnahme" ? "+" : "−"} ${fmtCurrency(r.amount)}</td>
+          <td class="num"><button class="btn btn-sm" data-rec-edit="${r.id}">Bearbeiten</button></td></tr>`).join("")}</tbody></table>` : `<p class="fb-empty">Noch keine Daueraufträge.</p>`}
+      <button class="btn btn-sm" data-rec-new="1" style="margin-top:10px;">${iconPlus()} Dauerauftrag anlegen</button>
+      <p class="fb-note">Fällige Termine werden automatisch als Buchung angelegt (beim Öffnen der App) und vom Kontostand abgezogen. Löschst du eine einzelne Buchung, wird sie nicht neu angelegt. Für Daueraufträge wird kein Beleg je Monat verlangt – der Vertrag reicht.</p>
+    </div>
+  </details>`;
+}
+function openRecurringModal(id) {
+  const r = id ? recurringList().find(x => x.id === id) : null;
+  const sups = suppliers().map(s => s.name).sort();
+  const v = r || { kind: "ausgabe", interval: "monat", day: 1, start: todayISO().slice(0, 8) + "01", payment: "lastschrift", category: "sonstiges", active: true };
+  const cats = (k) => (k === "einnahme" ? FIBU_INCOME_CATS : FIBU_EXPENSE_CATS).map(c => `<option value="${c.key}" ${v.category === c.key ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  openModal(`<h2>${r ? "Dauerauftrag bearbeiten" : "Neuer Dauerauftrag"}</h2>
+    <form id="recForm"><div class="form-grid">
+      <div class="field" style="grid-column:1/-1;"><label>Bezeichnung</label><input type="text" id="rc_name" value="${esc(v.name || "")}" placeholder="z. B. Miete Werkstatt" required></div>
+      <div class="field"><label>Art</label><select id="rc_kind"><option value="ausgabe" ${v.kind !== "einnahme" ? "selected" : ""}>Ausgabe (geht vom Konto ab)</option><option value="einnahme" ${v.kind === "einnahme" ? "selected" : ""}>Einnahme (kommt aufs Konto)</option></select></div>
+      <div class="field"><label>Betrag (€)</label><input type="number" step="0.01" min="0" id="rc_amount" value="${v.amount != null ? Number(v.amount) : ""}" required></div>
+      <div class="field"><label>An / Von (Empfänger)</label><input type="text" id="rc_partner" list="rcPartners" value="${esc(v.partner || "")}" required><datalist id="rcPartners">${sups.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>
+      <div class="field"><label>Kategorie</label><select id="rc_cat">${cats(v.kind)}</select></div>
+      <div class="field"><label>Rhythmus</label><select id="rc_int">${Object.entries(REC_INTERVALS).map(([k, x]) => `<option value="${k}" ${v.interval === k ? "selected" : ""}>${x.label}</option>`).join("")}</select></div>
+      <div class="field"><label>Am Tag des Monats</label><input type="number" min="1" max="31" id="rc_day" value="${Number(v.day) || 1}"></div>
+      <div class="field"><label>Erste Fälligkeit</label><input type="date" id="rc_start" value="${esc(v.start || "")}" required></div>
+      <div class="field"><label>Endet am (optional)</label><input type="date" id="rc_end" value="${esc(v.end || "")}"></div>
+      <div class="field"><label>Zahlart</label><select id="rc_pay">${Object.entries(FIBU_PAYMENTS).map(([k, l]) => `<option value="${k}" ${(v.payment || "lastschrift") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label class="lh-opt" style="margin-top:22px;"><input type="checkbox" id="rc_active" ${v.active !== false ? "checked" : ""}> aktiv</label></div>
+    </div>
+    <div id="rcInfo" class="hint"></div>
+    <div id="rcErr" class="lock-error" style="text-align:left;"></div>
+    <div class="modal-actions">${r ? `<button type="button" class="btn btn-danger" id="rcDel" style="margin-right:auto;">${iconTrash()} Löschen</button>` : ""}
+      <button type="button" class="btn" id="rcCancel">Abbrechen</button><button type="submit" class="btn btn-primary">Speichern</button></div></form>`);
+  const $ = (i) => document.getElementById(i);
+  $("rcCancel").onclick = closeModal;
+  $("rc_kind").onchange = () => { $("rc_cat").innerHTML = cats($("rc_kind").value); };
+  const info = () => {
+    const tmp = { start: $("rc_start").value, end: $("rc_end").value, interval: $("rc_int").value, day: Number($("rc_day").value) || 1 };
+    const past = tmp.start ? recDueDates(tmp, tmp.start, todayISO()).filter(d => !(r && (r.booked || []).includes(d))) : [];
+    const next = tmp.start ? recDueDates(tmp, addDaysISO(todayISO(), 1), addDaysISO(todayISO(), 400))[0] : null;
+    $("rcInfo").innerHTML = `${past.length ? `<b>${past.length} zurückliegende${past.length === 1 ? "r Termin wird" : " Termine werden"} beim Speichern gebucht</b> (ab ${fmtDate(past[0])}). ` : ""}${next ? `Nächster Termin: ${fmtDate(next)}.` : ""}`;
+  };
+  ["rc_start", "rc_end", "rc_int", "rc_day"].forEach(i => $(i).addEventListener("input", info)); info();
+  $("recForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const val = { name: $("rc_name").value.trim(), kind: $("rc_kind").value, amount: Math.round((Number($("rc_amount").value) || 0) * 100) / 100,
+      partner: $("rc_partner").value.trim(), category: $("rc_cat").value, interval: $("rc_int").value, day: Math.min(31, Math.max(1, Number($("rc_day").value) || 1)),
+      start: $("rc_start").value, end: $("rc_end").value || "", payment: $("rc_pay").value, active: $("rc_active").checked };
+    if (!val.name || !val.partner || !(val.amount > 0) || !val.start) { $("rcErr").textContent = "Bitte Bezeichnung, Empfänger, Betrag und erste Fälligkeit angeben."; return; }
+    if (val.end && val.end < val.start) { $("rcErr").textContent = "Das Ende liegt vor der ersten Fälligkeit."; return; }
+    if (val.kind === "ausgabe") val.supplierId = ensureSupplier(val.partner).id;
+    if (r) Object.assign(r, val); else recurringList().push(Object.assign({ id: uid("rec"), booked: [], createdBy: CURRENT_USER ? CURRENT_USER.name : "" }, val));
+    const n = runRecurring();
+    await saveData(); closeModal(); showToast(n ? `Gespeichert – ${n} Termin${n === 1 ? "" : "e"} gebucht` : "Gespeichert"); render();
+  };
+  const del = $("rcDel");
+  if (del) del.onclick = async () => {
+    if (!confirm(`Dauerauftrag „${r.name}“ löschen? Bereits gebuchte Termine bleiben in der FiBu stehen.`)) return;
+    DB.recurring = recurringList().filter(x => x.id !== r.id); await saveData(); closeModal(); render();
+  };
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-rec-new],[data-rec-edit]");
+  if (!el) return;
+  e.preventDefault(); e.stopPropagation();
+  if (el.dataset.recNew) openRecurringModal(null); else openRecurringModal(el.dataset.recEdit);
+});
+document.addEventListener("toggle", (e) => { if (e.target && e.target.id === "recDetails") VIEW.recOpen = e.target.open; }, true);
+
+
+/* ============================================================
+   ANMELDUNG MIT FACE ID / TOUCH ID / FINGERABDRUCK (Passkeys, WebAuthn)
+   Einrichten: Einstellungen → „Face ID / Fingerabdruck“ (nach PIN-Anmeldung)
+   Anmelden:   Knopf auf dem Anmeldebildschirm – die PIN bleibt als Ersatz
+   ============================================================ */
+const PK_URL = SUPABASE_URL + "/functions/v1/passkey";
+const pkB64u = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const pkFromB64u = (s) => { const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(s).length + 3) % 4)); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+function pkLabel() {
+  const ua = navigator.userAgent || "";
+  if (/iPhone|iPad/.test(ua)) return "Face ID / Touch ID";
+  if (/Macintosh/.test(ua)) return "Touch ID";
+  if (/Windows/.test(ua)) return "Windows Hello";
+  if (/Android/.test(ua)) return "Fingerabdruck / Gesicht";
+  return "Face ID / Fingerabdruck";
+}
+function pkDeviceName() {
+  const ua = navigator.userAgent || "";
+  const dev = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows-PC" : /Android/.test(ua) ? "Android" : "Gerät";
+  const br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  return `${dev} · ${br}`;
+}
+async function pkSupported() {
+  try { return !!(window.PublicKeyCredential && window.isSecureContext && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+  catch (e) { return false; }
+}
+async function pkCall(body) {
+  const resp = await fetch(PK_URL, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify(Object.assign({ origin: location.origin }, body)) });
+  const r = await resp.json().catch(() => ({ ok: false, error: "Funktion „passkey“ nicht erreichbar (HTTP " + resp.status + ")" }));
+  return r;
+}
+function pkErrText(e) {
+  const n = e && e.name;
+  if (n === "NotAllowedError") return "Abgebrochen oder nicht bestätigt.";
+  if (n === "InvalidStateError") return "Dieses Gerät ist schon eingerichtet.";
+  if (n === "SecurityError") return "Auf dieser Adresse nicht möglich.";
+  return (e && e.message) || String(e);
+}
+
+/* ---------- Gerät einrichten ---------- */
+async function pkRegister(deviceName) {
+  const o = await pkCall({ action: "reg-options", token: SESSION_TOKEN });
+  if (!o.ok) throw new Error(o.error || "Fehler");
+  const op = o.options;
+  const publicKey = {
+    challenge: pkFromB64u(op.challenge), rp: op.rp,
+    user: { id: pkFromB64u(op.user.id), name: op.user.name, displayName: op.user.displayName },
+    pubKeyCredParams: op.pubKeyCredParams, timeout: op.timeout || 60000, attestation: op.attestation || "none",
+    authenticatorSelection: Object.assign({ authenticatorAttachment: "platform" }, op.authenticatorSelection || {}),
+    excludeCredentials: (op.excludeCredentials || []).map(c => ({ type: "public-key", id: pkFromB64u(c.id), transports: c.transports })),
+  };
+  const cred = await navigator.credentials.create({ publicKey });
+  const response = {
+    id: cred.id, rawId: pkB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment || undefined,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: {
+      clientDataJSON: pkB64u(cred.response.clientDataJSON), attestationObject: pkB64u(cred.response.attestationObject),
+      transports: cred.response.getTransports ? cred.response.getTransports() : [],
+    },
+  };
+  const v = await pkCall({ action: "reg-verify", token: SESSION_TOKEN, response, deviceName });
+  if (!v.ok) throw new Error(v.error || "Fehler");
+  try { localStorage.setItem("fw_pk_user", CURRENT_USER.name); } catch (e) {}
+  return true;
+}
+
+/* ---------- Anmelden ---------- */
+async function pkLogin(name) {
+  const o = await pkCall({ action: "login-options", name });
+  if (!o.ok) throw new Error(o.error || "Fehler");
+  const op = o.options;
+  const publicKey = { challenge: pkFromB64u(op.challenge), rpId: op.rpId, timeout: op.timeout || 60000, userVerification: op.userVerification || "required",
+    allowCredentials: (op.allowCredentials || []).map(c => ({ type: "public-key", id: pkFromB64u(c.id), transports: c.transports })) };
+  const cred = await navigator.credentials.get({ publicKey });
+  const response = {
+    id: cred.id, rawId: pkB64u(cred.rawId), type: cred.type, authenticatorAttachment: cred.authenticatorAttachment || undefined,
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+    response: {
+      clientDataJSON: pkB64u(cred.response.clientDataJSON), authenticatorData: pkB64u(cred.response.authenticatorData),
+      signature: pkB64u(cred.response.signature), userHandle: cred.response.userHandle ? pkB64u(cred.response.userHandle) : undefined,
+    },
+  };
+  const r = await pkCall({ action: "login-verify", response });
+  if (!r.ok) throw new Error(r.error || "Anmeldung fehlgeschlagen");
+  SESSION_TOKEN = r.token;
+  CURRENT_USER = { name: r.name, role: r.role || "user" };
+  SEC_PLUS = true; MUST_CHANGE_PIN = false; LAST_LOGIN_PIN = "";
+  try { localStorage.setItem("fw_pk_user", r.name); } catch (e) {}
+  return r;
+}
+async function setupPasskeyLogin() {
+  const box = document.getElementById("pkLoginBox");
+  const sel = document.getElementById("lockUser");
+  if (!box || !sel) return;
+  if (!(await pkSupported())) { box.innerHTML = ""; return; }
+  let remembered = null; try { remembered = localStorage.getItem("fw_pk_user"); } catch (e) {}
+  if (remembered && [...sel.options].some(o => o.value === remembered) && !(PENDING_AFTER_LOGIN && PENDING_AFTER_LOGIN.user)) sel.value = remembered;
+  const update = async () => {
+    let has = false;
+    try { has = await rpc("crm_pk_available", { p_name: sel.value }); } catch (e) { has = false; }
+    if (!document.body.contains(box)) return;
+    box.innerHTML = has ? `<div class="pk-or"><span>oder</span></div>
+      <button type="button" class="btn pk-btn" id="btnPkLogin">${pkIcon()} Mit ${esc(pkLabel())} anmelden</button>` : "";
+    const b = document.getElementById("btnPkLogin");
+    if (b) b.onclick = async () => {
+      const err = document.getElementById("lockError");
+      b.disabled = true; const old = b.innerHTML; b.textContent = "Bitte bestätigen…"; if (err) err.textContent = "";
+      try { await pkLogin(sel.value); await afterLogin(); }
+      catch (e) { if (err) err.textContent = pkErrText(e); b.disabled = false; b.innerHTML = old; }
+    };
+  };
+  sel.addEventListener("change", update);
+  update();
+}
+function pkIcon() { return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 11v3M8.5 7.5A5 5 0 0 1 17 11v2a12 12 0 0 1-1 4.5M7 11a5 5 0 0 1 .3-1.7M7 14c0 2.3-.5 4-1.5 5.5M12 17.5c-.4 1.4-1 2.5-1.8 3.5M10 11a2 2 0 0 1 4 0v1.5c0 2-.3 3.6-1 5"/><path d="M5 5.5A9 9 0 0 1 20.5 9"/></svg>`; }
+
+/* ---------- Einstellungen: Geräte verwalten ---------- */
+function renderPasskeyCard() {
+  return `<div class="card" id="pkCard"><h2>Anmeldung mit Face ID / Fingerabdruck</h2><p class="fb-desc">Wird geladen…</p></div>`;
+}
+async function fillPasskeyCard() {
+  const card = document.getElementById("pkCard");
+  if (!card || card.dataset.filled) return;
+  card.dataset.filled = "1";
+  const sup = await pkSupported();
+  let list = [], err = "";
+  try { list = await rpc("crm_pk_list", { p_token: SESSION_TOKEN }); }
+  catch (e) { err = isSetupMissingError(e) ? "Schritt 10 (10_passkeys.sql) ist in Supabase noch nicht ausgeführt." : (e.message || String(e)); }
+  const el = document.getElementById("pkCard") || card; el.dataset.filled = "1";
+  el.innerHTML = `<h2>Anmeldung mit Face ID / Fingerabdruck</h2>
+    <p style="font-size:13px;color:var(--ink-soft);margin-top:0;">Statt PIN: ein Blick oder Finger auflegen (Face ID, Touch ID, Windows Hello, Android). Gesicht/Fingerabdruck bleiben auf deinem Gerät – gespeichert wird nur ein Sicherheitsschlüssel. Die PIN funktioniert weiterhin.</p>
+    ${err ? `<p style="color:var(--rust);font-size:13px;">${esc(err)}</p>` : ""}
+    ${list.length ? `<table class="mail-log-table"><thead><tr>${isAdmin() ? "<th>Benutzer</th>" : ""}<th>Gerät</th><th>Eingerichtet</th><th>Zuletzt benutzt</th><th></th></tr></thead><tbody>
+      ${list.map(p => `<tr>${isAdmin() ? `<td>${esc(p.user_name)}</td>` : ""}<td><b>${esc(p.device || "Gerät")}</b></td><td>${fmtDate(String(p.created_at).slice(0, 10))}</td>
+        <td>${p.last_used_at ? new Date(p.last_used_at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
+        <td class="num"><button class="btn btn-sm" data-pk-del="${p.id}">Entfernen</button></td></tr>`).join("")}</tbody></table>` : (err ? "" : `<p class="fb-desc">Noch kein Gerät eingerichtet.</p>`)}
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      ${sup ? `<input type="text" id="pkDevName" value="${esc(pkDeviceName())}" style="max-width:220px;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;">
+        <button class="btn btn-primary" id="btnPkRegister">${pkIcon()} Dieses Gerät verbinden (${esc(pkLabel())})</button>`
+        : `<span class="fb-desc">Dieses Gerät/dieser Browser unterstützt keine Anmeldung per Face ID / Fingerabdruck.</span>`}
+      <span id="pkStatus" class="fb-desc"></span>
+    </div>`;
+}
+document.addEventListener("click", async (e) => {
+  const reg = e.target.closest("#btnPkRegister"), del = e.target.closest("[data-pk-del]");
+  if (!reg && !del) return;
+  e.preventDefault();
+  if (reg) {
+    const st = document.getElementById("pkStatus"); reg.disabled = true; st.textContent = "Bitte am Gerät bestätigen…"; st.style.color = "";
+    try { await pkRegister((document.getElementById("pkDevName") || {}).value || pkDeviceName()); showToast("Gerät verbunden – beim nächsten Mal mit " + pkLabel() + " anmelden"); const c = document.getElementById("pkCard"); if (c) delete c.dataset.filled; fillPasskeyCard(); }
+    catch (err) { st.textContent = "✗ " + pkErrText(err); st.style.color = "var(--rust)"; reg.disabled = false; }
+  } else if (del) {
+    if (!confirm("Dieses Gerät entfernen? Danach ist dort wieder die PIN nötig.")) return;
+    try { await rpc("crm_pk_delete", { p_token: SESSION_TOKEN, p_id: del.dataset.pkDel }); const c = document.getElementById("pkCard"); if (c) delete c.dataset.filled; fillPasskeyCard(); }
+    catch (err) { showToast("Fehler: " + (err.message || err)); }
+  }
+});
+new MutationObserver(() => {
+  if (SESSION_TOKEN && document.querySelector("#pkCard:not([data-filled])")) fillPasskeyCard();
+}).observe(document.body, { childList: true, subtree: true });
 
 </script>
 </body>
